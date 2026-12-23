@@ -104,5 +104,9 @@ def check(p):
         return dict(p, state='等待')
     e = min(k + int(p['days']), len(s.bars) - 1)
     r = s.bars[e].c * s.factor[e] / (s.bars[k].c * s.factor[k]) - 1
+    d = 1 if p['dir'] == 'up' else -1
+    z = {b.date: b.c for b in D.local_day('sh000001')} if e > k else {}
+    a, c = z.get(s.bars[k].date), z.get(s.bars[e].date)
+    w = [(s.bars[y].c * s.factor[y] / (s.bars[k].c * s.factor[k]) - 1) * d for y in range(k + 1, e + 1)]
     fin = k + int(p['days']) <= len(s.bars) - 1
-    return dict(p, now=s.bars[e].c, r=r * (1 if p['dir'] == 'up' else -1), raw=r, left=max(0, k + int(p['days']) - len(s.bars) + 1), state='到期' if fin else '进行中', win=(r > 0) == (p['dir'] == 'up'))
+    return dict(p, now=s.bars[e].c, r=r * d, raw=r, idx=c / a - 1 if a and c else None, best=max(w, default=0), worst=min(w, default=0), gone=e - k, left=max(0, k + int(p['days']) - len(s.bars) + 1), state='到期' if fin else '进行中', win=r * d > 0)

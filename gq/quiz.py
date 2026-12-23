@@ -290,9 +290,10 @@ def _aufig(i, x, full):
     return o
 
 
-def bars(i, a, z, scale=True):
+def bars(i, a, z, base=None):
+    """第 a～z 根，价格按第 base 根复权（默认最后一根）。揭晓时接在后面的，要和前面用同一个 base，不然分红送股处会假跳空。"""
     s = D.series(i, False)
-    f0 = s.factor[min(z, len(s.bars) - 1)] if scale else 1
+    f0 = s.factor[min(z if base is None else base, len(s.bars) - 1)]
     out = []
     w0 = None
     for y in range(max(0, a), z + 1):
@@ -370,7 +371,7 @@ def show(qid, q=None):
             p = P.adj(s)
             o['reveal'].append(dict(sid=i, name=s.meta['name'], code=s.meta['code'], date=s.bars[x].date, up=max(p[x + 1:x + AFT]) / p[x] - 1, down=min(p[x + 1:x + AFT]) / p[x] - 1,
                                     next=s.bars[x + 1].c / s.ref[x + 1] - 1 if q['kind'] in NEXT and s.ref[x + 1] else None,
-                                    after=bars(i, x - SHOW + 1, x + AFT - 1)[-(AFT - 1 + au):]))
+                                    after=bars(i, x - SHOW + 1, x + AFT - 1, x - au)[-(AFT - 1 + au):]))
     return o
 
 
@@ -423,7 +424,7 @@ def gate(qid, act):
     put(qid, q)
     fin = g['star'] is not None
     z = x + AFT - 1 if fin else g['at']
-    return dict(at=g['at'], star=g['star'], end=g['end'], sig=x if fin else None, bars=bars(i, x - SHOW + 1, z), sigpos=SHOW - 1 if fin else None, markpos=g['at'] - x + SHOW - 1)
+    return dict(at=g['at'], star=g['star'], end=g['end'], sig=x if fin else None, bars=bars(i, x - SHOW + 1, z, x), sigpos=SHOW - 1 if fin else None, markpos=g['at'] - x + SHOW - 1)
 
 
 def books():

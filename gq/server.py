@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import data as D, net, tdx, db, rounds, stats, quiz, signals, pk, hpk, pick, upd, fetch
+from . import data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -570,8 +570,13 @@ def items(a):
             s = D.series(d['sid'], False)
             if not s.bars:
                 raise Reject('本机没有这只股票的日线')
-            if not 12 <= len(str(d.get('why') or '')) <= 140:
-                raise Reject('预测理由要写 12 到 140 个字')
+            if d.get('dir') not in ('up', 'down') or not 1 <= I(d, 'days') <= 250:
+                raise Reject('请选好方向和周期')
+            d['why'] = str(d.get('why') or '').strip()[:140]
+            for r in db.q("select data from items where kind='pred' and sid=?", d['sid']):
+                z = json.loads(r['data'])
+                if z['date'] == s.bars[-1].date and z['dir'] == d['dir'] and I(z, 'days') == I(d, 'days'):
+                    raise Reject('这只股票今天已经记过一样的预测')
             d.update(date=s.bars[-1].date, price=s.bars[-1].c, name=s.meta['name'])
         if len(db.J(d)) > 12_000_000:
             raise Reject('图片太大，请缩小后再存')
@@ -593,6 +598,16 @@ def items(a):
         f = [p for p in out if p['state'] == '到期']
         return dict(rows=out, sum=dict(n=len(out), done=len(f), win=sum(p['win'] for p in f) / len(f) if f else None, avg=sum(p['r'] for p in f) / len(f) if f else None, days=sum(int(p['days']) for p in out) / len(out) if out else None))
     return dict(rows=out)
+
+
+@api('guess')
+def guess_(a):
+    act = a.get('act')
+    if act == 'new':
+        return guess.new(I(a, 'days'), a.get('pool'))
+    if act == 'answer':
+        return guess.answer(I(a, 'qid'), a.get('dir'), I(a, 'conf'))
+    return dict(stats=guess.clear() if act == 'clear' else guess.stats(), days=guess.DAYS, pools=list(guess.POOLS.items()))
 
 
 @api('watch')

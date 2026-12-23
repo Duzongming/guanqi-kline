@@ -81,6 +81,29 @@ class T(unittest.TestCase):
         m = dict(kind='A', name='*ST甲', board='主板', code='600000')
         self.assertEqual(D.limit_pct(m, 20260703, 999, True), .05); self.assertEqual(D.limit_pct(m, 20260706, 999, True), .10)
 
+    def test_guess(self):
+        """快速练手：猜对猜错、收益方向、复权基准。"""
+        from unittest import mock
+        from gq import guess as Z, signals, db
+        n = 330; c = [10.0] * 300 + [10 + .1 * k for k in range(1, 31)]; f = [1.0] * 305 + [2.0] * 25          # 第 305 根除权
+        c = [x / y for x, y in zip(c, f)]
+        s = O(meta=dict(id='sh600000', name='甲', code='600000', kind='A'), bars=[O(date=20230000 + k, o=x, h=x, l=x, c=x, v=1, amt=1) for k, x in enumerate(c)], factor=f, ref=c, limit=[None] * n, shares=[1] * n)
+        q = dict(sid='sh600000', date=20230299, days=10, pool='any'); kept = {}
+        with mock.patch.object(D, 'series', lambda i, net=True: s), mock.patch.object(Z.quiz, 'bars', lambda i, a, z, b=None: [[a + k, b] for k in range(z - a + 1)]), mock.patch.object(db, 'one', lambda *a: dict(data=db.J(q))), \
+                mock.patch.object(db, 'run', lambda t, *a: kept.update(d=a[0])), mock.patch.object(db, 'q', lambda *a: [dict(data=kept['d'])]):
+            for way, ok in (('up', True), ('down', False)):
+                a = Z.answer(1, way, 9)
+                self.assertIs(a['ok'], ok); self.assertAlmostEqual(a['r'], .1, 4); self.assertEqual((a['conf'], len(a['after']), a['after'][0]), (3, 20, [300, 299]))
+                self.assertAlmostEqual(a['stats']['avg'], .1 if ok else -.1, 4); self.assertEqual(a['stats']['run'], int(ok))
+            for way in ('left', None):
+                with self.assertRaises(Exception):
+                    Z.answer(1, way, 1)
+            with mock.patch.object(D, 'local_day', lambda i: [O(date=20230000 + k, c=100 + k) for k in range(n)]):
+                p = signals.check(dict(sid='sh600000', dir='down', days=10, date=20230299, price=10))
+                self.assertEqual((p['state'], p['win'], p['gone']), ('到期', False, 10)); self.assertAlmostEqual(p['r'], -.1); self.assertAlmostEqual(p['worst'], -.1); self.assertAlmostEqual(p['idx'], 409 / 399 - 1)
+                self.assertFalse(signals.check(dict(sid='sh600000', dir='down', days=5, date=20230200, price=10))['win'])     # 没动不算对
+                self.assertEqual(signals.check(dict(sid='sh600000', dir='up', days=20, date=20230319, price=10))['state'], '进行中')
+
     def test_span(self):
         from gq import pick as P
         with self.assertRaises(P.NoPick):
