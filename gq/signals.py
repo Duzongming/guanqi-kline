@@ -40,7 +40,8 @@ def _build():
         for d in sorted(days)[-KEEP:]:
             rk = {i: round((k + 1) / len(days[d]) * 100, 1) for k, (_, i) in enumerate(sorted(days[d]))}
             out[str(d)] = [r[:10] + [rk.get(r[0])] + r[10:] for r in sig.get(d, [])]
-        D.cput('signals2', dict(last=max(days) if days else 0, days=out))
+        _mem[1] = dict(last=max(days) if days else 0, days=out)
+        D.cput('signals2', _mem[1])
     finally:
         _st['run'] = False
 
@@ -51,13 +52,15 @@ _mem = [0, None]
 def get(date=None):
     last = D.local_day('sh000001')
     last = last[-1].date if last else 0
-    c = _mem[1] or D.cget('signals2')
-    _mem[1] = c
+    busy = _st['run']                                    # 要在取结果之前看：不然刚好算完时拿着旧的，会再算一遍
+    c = _mem[1]
+    if not c:
+        c = D.cget('signals2')
+        _mem[1] = _mem[1] or c
     if not c or c['last'] < last:
-        if not _st['run']:
+        if not busy and not _st['run']:
             _st['run'] = True
             _st['p'] = 0
-            _mem[1] = None
             threading.Thread(target=_build, daemon=True).start()
         if not c:
             return dict(building=True, p=_st['p'])

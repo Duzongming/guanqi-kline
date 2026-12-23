@@ -107,7 +107,14 @@ def cput(k, v):
     t = p + '.%d.tmp' % threading.get_ident()
     with gzip.open(t, 'wt', encoding='utf-8', compresslevel=3) as f:
         json.dump(v, f, separators=(',', ':'))
-    os.replace(t, p)
+    for n in range(20):
+        try:
+            os.replace(t, p)
+            break
+        except PermissionError:                          # Windows 上正好有人在读，等一下
+            if n == 19:
+                raise
+            time.sleep(.05)
     return v
 
 
