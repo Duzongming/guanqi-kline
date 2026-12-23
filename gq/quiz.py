@@ -9,8 +9,20 @@ BOOKS = {'demon': ('妖股', '四只都刚出首个涨停，哪一只之后 10 �
          'bottom': ('抄底', '四只都创 20 日新低，哪一只之后 20 天反弹超过 20%？'), 'top': ('逃顶', '四只都创 20 日新高，哪一只之后 20 天下跌超过 20%？'),
          'au_qiang': ('抢筹诱多', '四只竞价都在抢筹高开，哪一只是诱多，开盘后高开低走？'),
          'au_rzq': ('弱转强诱多', '四只昨天都走弱、今天低开，竞价后段都在往上抬，哪一只是诱多，开盘后低开低走？'),
-         'au_xi': ('诱空吸筹', '四只竞价都被压低、低开 2% 以上，哪一只是诱空吸筹，开盘后一路走高？')}
-AUQ, AUFROM = ('au_qiang', 'au_rzq', 'au_xi'), 20250801            # 竞价题停在信号当天 9:25；逐笔的竞价明细 2025 年 8 月才有
+         'au_xi': ('诱空吸筹', '四只竞价都被压低、低开 2% 以上，哪一只是诱空吸筹，开盘后一路走高？'),
+         'lian2': ('一进二', '四只今天都是首板，哪一只明天晋级二板？'), 'lian3': ('高位接力', '四只都已经二连板以上，哪一只明天继续涨停？'),
+         'he': ('核按钮', '四只今天都封住涨停，哪一只明天大跌 7% 以上？'), 'zha': ('炸板反包', '四只今天都炸板没封住，哪一只明天直接反包涨停？'),
+         'duan': ('断板反包', '四只都是连板后今天断板，哪一只 3 天内反包涨停？'),
+         'jia': ('假突破', '四只都放量突破 60 日新高，哪一只是假突破，10 天内跌超 12%？'), 'hui': ('龙回头', '四只都是大涨后缩量回调，哪一只 10 天内再涨 20% 以上？'),
+         'cai': ('缩量回踩', '四只都在上升趋势里缩量回踩 20 日线，哪一只 10 天内涨超 15%？'), 'xi': ('洗盘还是出货', '四只都在高位放量长阴，哪一只是洗盘，10 天内再创新高？'),
+         'di': ('底部放量', '四只都在低位突然放量上涨，哪一只之后 20 天涨超 30%？'),
+         'au_feng': ('弱转强封板', '四只昨天都走弱、今天竞价抢筹高开，哪一只是真转强，当天封住涨停？'),
+         'au_jj': ('竞价定二板', '四只昨天都是首板、今天都高开，哪一只当天封住二板？'),
+         'au_fan': ('低开翻身', '四只昨天都涨停、今天却低开 2% 以上，哪一只当天拉起来，收涨 5% 以上？')}
+GROUPS = (('打板接力', ('lian2', 'lian3', 'zt', 'he', 'zha', 'duan')), ('集合竞价', ('au_qiang', 'au_rzq', 'au_xi', 'au_feng', 'au_jj', 'au_fan')),
+          ('选强势股', ('demon', 'dragon', 'st', 'hui')), ('形态真假', ('jia', 'xi', 'cai', 'di', 'bottom', 'top')))
+NEXT = ('lian2', 'lian3', 'zt', 'he', 'zha')                       # 看第二天的题，揭晓时标出次日涨跌
+AUQ, AUFROM = GROUPS[1][1], 20250801            # 竞价题停在信号当天 9:25；逐笔的竞价明细 2025 年 8 月才有
 SHOW, AFT = 500, 21
 
 
@@ -19,8 +31,107 @@ def _ser(i):
     return s if len(s.bars) > SHOW // 2 + AFT + 5 else None
 
 
+def _next(s, x):
+    """第二天的 (涨跌幅, 是否涨停)；停过牌或一字板（买不进）返回 None。"""
+    b = s.bars[x + 1]
+    return None if s.halt[x + 1] or not s.ref[x + 1] or b.h == b.l else (b.c / s.ref[x + 1] - 1, D.is_up(s, x + 1))
+
+
+def _promo(s, x, weak):
+    n = _next(s, x)
+    return None if not n else True if n[1] else False if n[0] < weak else None
+
+
+def _vol(s, a, b):
+    return sum(z.v for z in s.bars[a:b]) / (b - a)
+
+
+def _lian2(s, p, x):
+    return _promo(s, x, .03) if D.is_up(s, x) and not any(D.is_up(s, y) for y in range(x - 10, x)) else None
+
+
+def _lian3(s, p, x):
+    return _promo(s, x, .03) if D.is_up(s, x) and D.is_up(s, x - 1) else None
+
+
+def _he(s, p, x):
+    n = _next(s, x) if D.is_up(s, x) else None
+    return None if not n else True if n[0] <= -.07 else False if n[0] >= 0 else None
+
+
+def _zha(s, p, x):
+    l = s.limit[x]
+    return _promo(s, x, 0) if l and s.bars[x].h >= l[0] - 1e-6 and not D.is_up(s, x) else None
+
+
+def _duan(s, p, x):
+    if D.is_up(s, x) or not D.is_up(s, x - 1) or not D.is_up(s, x - 2):
+        return None
+    hi = s.bars[x].h * s.factor[x]
+    if any(D.is_up(s, y) and p[y] > hi for y in range(x + 1, x + 4)):
+        return True
+    return False if max(p[x + 1:x + 6]) < p[x] * 1.03 and not any(D.is_up(s, y) for y in range(x + 1, x + 6)) else None
+
+
+def _jia(s, p, x):
+    if p[x] < p[x - 1] * 1.03:
+        return None
+    h = max(p[x - 60:x])
+    if p[x] <= h or max(p[x - 10:x]) >= h or s.bars[x].v < 1.8 * _vol(s, x - 5, x):
+        return None
+    f = p[x + 1:x + 11]
+    if min(f) <= p[x] * .88:
+        return True if max(f) <= p[x] * 1.03 else None
+    return False if max(p[x + 1:x + AFT]) >= p[x] * 1.15 and min(p[x + 1:x + AFT]) > p[x] * .95 else None
+
+
+def _hui(s, p, x):
+    h = max(p[x - 12:x + 1])
+    if not .65 <= p[x] / h <= .85:
+        return None
+    k = p.index(h, x - 12)
+    if x - k < 3 or h < 1.4 * min(p[k - 10:k]) or s.bars[x].v > .5 * max(z.v for z in s.bars[k - 1:k + 2]):
+        return None
+    g = max(p[x + 1:x + 11]) / p[x]
+    return True if g >= 1.2 else False if g < 1.05 else None
+
+
+def _cai(s, p, x):
+    m = sum(p[x - 19:x + 1]) / 20
+    if not .98 <= p[x] / m <= 1.02 or p[x] >= p[x - 1] or m < 1.02 * sum(p[x - 24:x - 4]) / 20 or max(p[x - 15:x]) < 1.08 * p[x] or s.bars[x].v > .6 * _vol(s, x - 20, x):
+        return None
+    f = p[x + 1:x + 11]
+    return True if max(f) >= p[x] * 1.15 and min(f) > p[x] * .96 else False if max(f) < p[x] * 1.05 else None
+
+
+def _xi(s, p, x):
+    b = s.bars[x]
+    if p[x] > p[x - 1] * .94 or b.c >= b.o:
+        return None
+    h = max(p[x - 20:x])
+    if p[x - 1] < 1.3 * min(p[x - 20:x]) or p[x - 1] < .93 * h or b.v < 1.5 * _vol(s, x - 6, x - 1):
+        return None
+    g = max(p[x + 1:x + 11])
+    return True if g > h * 1.03 else False if g < p[x] * 1.05 else None
+
+
+def _di(s, p, x):
+    if p[x] < p[x - 1] * 1.04 or s.bars[x].v < 3 * _vol(s, x - 20, x):
+        return None
+    q = p[x - 120:x]
+    if p[x] > 1.25 * min(q) or p[x] > .7 * max(q):
+        return None
+    g = max(p[x + 1:x + AFT]) / p[x]
+    return True if g >= 1.3 else False if g < 1.08 else None
+
+
+SIG = dict(lian2=_lian2, lian3=_lian3, he=_he, zha=_zha, duan=_duan, jia=_jia, hui=_hui, cai=_cai, xi=_xi, di=_di)
+
+
 def _cls(kind, s, p, x):
     """该位置是正例 True / 反例 False / 不能用 None。"""
+    if kind in SIG:
+        return SIG[kind](s, p, x)
     f = p[x + 1:x + AFT]
     g, w = max(f) / p[x] - 1, min(f) / p[x] - 1
     if kind == 'demon':
@@ -46,7 +157,7 @@ def _cls(kind, s, p, x):
 
 def _find(kind, want, used):
     ids = [i for i, m in _pool(kind)]
-    for _ in range(120 if want else 60):
+    for _ in range(300 if kind in SIG else 120 if want else 60):
         i = R.choice(ids)
         if i in used:
             continue
@@ -56,7 +167,7 @@ def _find(kind, want, used):
         p = P.adj(s)
         xs = list(range(min(SHOW, len(p) // 2), len(p) - AFT - 1))
         R.shuffle(xs)
-        for x in xs[:900]:
+        for x in xs if kind in SIG else xs[:900]:
             if _cls(kind, s, p, x) is want:
                 return i, x
     raise Reject('这次没凑齐题目，请再点一次')
@@ -108,21 +219,30 @@ def _auday(kind, s, x):
     g, c = b.o / s.ref[x] - 1, b.c / b.o - 1
     if kind == 'au_qiang':
         return None if g < .02 else True if c <= -.04 else False if c >= .015 else None
-    if kind == 'au_rzq':
+    day = b.c / s.ref[x] - 1
+    if kind == 'au_jj':
+        return None if g < .01 or not D.is_up(s, y) or any(D.is_up(s, k) for k in range(max(0, y - 10), y)) else True if D.is_up(s, x) else False if day < .03 else None
+    if kind == 'au_fan':
+        return None if g > -.02 or not D.is_up(s, y) else True if day >= .05 else False if day <= -.03 else None
+    if kind in ('au_rzq', 'au_feng'):
         q = s.limit[y]
         weak = q and not D.is_up(s, y) and s.bars[y].c / s.ref[y] < 1.03 and (s.bars[y].h >= q[0] - 1e-6 or D.is_up(s, y - 1))
+        if kind == 'au_feng':
+            return None if not weak or g < .02 else True if D.is_up(s, x) else False if day < .03 else None
         return None if not weak or not -.05 <= g <= -.002 else True if c <= -.03 else False if c >= .015 else None
     return None if g > -.02 else True if c >= .04 and b.c > s.ref[x] else False if c <= -.01 else None
 
 
 def _aubook(kind, a, prev):
     """竞价过程合不合：四只都要合，光看竞价分不出谁是答案。"""
-    if len(a) < 12 or len(a[-1]) < 5 or a[-1][2] < prev * (.05 if kind == 'au_qiang' else .015):
+    if len(a) < 12 or len(a[-1]) < 5 or a[-1][2] < prev * {'au_qiang': .05, 'au_feng': .02}.get(kind, .015):
         return False
     m, e = [z for z in a if 5 <= z[0] < 10], a[-1]       # 9:20 以后不能撤单
     if len(m) < 4:
         return False
-    if kind == 'au_qiang':
+    if kind in ('au_jj', 'au_fan'):                      # 昨天涨停的，竞价怎么走都算，只要明细完整
+        return True
+    if kind in ('au_qiang', 'au_feng'):
         return e[1] > m[0][1] and e[3] > m[0][3]
     if kind == 'au_rzq':
         return e[1] >= min(z[1] for z in m) * 1.005 and e[1] > m[0][1]
@@ -269,6 +389,7 @@ def show(qid, q=None):
             s = D.series(i, False)
             p = P.adj(s)
             o['reveal'].append(dict(sid=i, name=s.meta['name'], code=s.meta['code'], date=s.bars[x].date, up=max(p[x + 1:x + AFT]) / p[x] - 1, down=min(p[x + 1:x + AFT]) / p[x] - 1,
+                                    next=s.bars[x + 1].c / s.ref[x + 1] - 1 if q['kind'] in NEXT and s.ref[x + 1] else None,
                                     after=bars(i, x - SHOW + 1, x + AFT - 1)[-(AFT - 1 + au):]))
     return o
 
@@ -328,5 +449,5 @@ def gate(qid, act):
 def books():
     st = state()
     lim = int(db.kv('settings', {}).get('quizlimit', 30) or 0)
-    return dict(books=[dict(k=k, name=v[0], ask=v[1], au=k in AUQ, **st.get('books', {}).get(k, dict(n=0, first=0, gate=0, stars=0))) for k, v in BOOKS.items()],
+    return dict(books=[dict(k=k, name=BOOKS[k][0], ask=BOOKS[k][1], au=k in AUQ, group=g, **st.get('books', {}).get(k, dict(n=0, first=0, gate=0, stars=0))) for g, ks in GROUPS for k in ks],
                 left=max(0, lim - st['used']) if lim else None, used=st['used'])

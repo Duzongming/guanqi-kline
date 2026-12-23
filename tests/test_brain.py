@@ -48,6 +48,35 @@ class T(unittest.TestCase):
         self.assertIsNone(Q._auday('au_rzq', s(9.9, 9.5), 4)); self.assertIs(Q._auday('au_rzq', s(9.9, 9.5, yh=11), 4), True); self.assertIs(Q._auday('au_rzq', s(9.9, 10.2, yh=11), 4), False)
         self.assertIs(Q._auday('au_xi', s(9.7, 10.2), 4), True); self.assertIs(Q._auday('au_xi', s(9.7, 9.5), 4), False)
 
+    def test_auday_up(self):
+        """昨天走弱或涨停、今天能不能封住的三种题。"""
+        def s(o, c, yc, yh):
+            B = [O(date=20260100 + k, o=10, h=10.2, l=9.8, c=10.0, v=1e6) for k in range(3)] + [O(date=20260104, o=10, h=yh, l=9.8, c=yc, v=1e6), O(date=20260105, o=o, h=max(o, c), l=min(o, c), c=c, v=1e6)]
+            return O(bars=B, ref=[10, 10, 10, 10, yc], limit=[(11, 9)] * 4 + [(D.rnd(yc * 1.1), D.rnd(yc * .9))], label=[''] * 5, halt=[0] * 5)
+        for k, w in (((10.3, 11, 10, 11), True), ((10.3, 10.1, 10, 11), False), ((10.3, 10.6, 10, 11), None), ((10.3, 11, 10, 10.2), None), ((10.1, 11, 10, 11), None)):
+            self.assertIs(Q._auday('au_feng', s(*k), 4), w, k)
+        for k, w in (((11.3, 12.1, 11, 11), True), ((11.3, 11, 11, 11), False), ((11, 12.1, 11, 11), None), ((10.3, 11, 10, 11), None)):
+            self.assertIs(Q._auday('au_jj', s(*k), 4), w, k)
+        for k, w in (((10.7, 11.6, 11, 11), True), ((10.7, 10.4, 11, 11), False), ((10.9, 11.6, 11, 11), None)):
+            self.assertIs(Q._auday('au_fan', s(*k), 4), w, k)
+
+    def test_books(self):
+        """每本练习册都分了组，每组都有题；日线题按第二天归类。"""
+        self.assertEqual(sorted(k for _, ks in Q.GROUPS for k in ks), sorted(Q.BOOKS))
+
+        def s(*c):
+            c = [10.0] * 15 + list(c); ref = [10.0] + c[:-1]
+            return O(bars=[O(o=r, h=max(r, z) + .01, l=min(r, z), c=z, v=1e6) for r, z in zip(ref, c)], ref=ref, limit=[(D.rnd(r * 1.1), D.rnd(r * .9)) for r in ref], factor=[1] * len(c), halt=[0] * len(c)), c, 15
+        self.assertIs(Q._lian2(*s(11, 12.1)), True); self.assertIs(Q._lian2(*s(11, 11)), False); self.assertIsNone(Q._lian2(*s(11, 11.5))); self.assertIsNone(Q._lian2(*s(10.5, 11)))
+        self.assertIs(Q._he(*s(11, 10)), True); self.assertIs(Q._he(*s(11, 11.2)), False); self.assertIsNone(Q._he(*s(11, 10.8)))
+        z, c, x = s(11, 12.1, 12)
+        self.assertIsNone(Q._lian2(z, c, 16)); self.assertIs(Q._lian3(z, c, 16), False)
+        z.halt[17] = 3
+        self.assertIsNone(Q._lian3(z, c, 16))
+        for a, w in (((11, 12.1, 12, 13.2, 13, 13, 13, 13), True), ((11, 12.1, 12, 12, 12, 11, 11, 11), False)):
+            z, c, x = s(*a)
+            self.assertIs(Q._duan(z, c, 17), w)
+
     def test_aubook(self):
         way = [[k, 10 + k * .05, 0, 1000 + k * 100, 50] for k in range(10)] + [[9.5, 10.5, 0, 2100, 50]]
         a = way + [[10, 10.6, 60000, 60000, 50]]
