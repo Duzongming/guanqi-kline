@@ -1,6 +1,6 @@
 """PK：与电脑对手同走一段行情。计分、金币、段位、道具按公开的常见规则。"""
 import math, time, uuid
-from . import data as D, pick as P, db, rounds
+from . import data as D, pick as P, db, rounds, brain
 from .engine import Book, Reject, r2
 from .stats import season
 
@@ -10,6 +10,9 @@ TIERS = [(-1e9, '绿林勇士·末', 1.5), (-500, '绿林勇士', 1.2), (-100, '
 BASES = [1000, 5000, 10000, 50000, 100000]
 SECS, OPS, EXTRA = 180, 150, 50
 ROOMS = {}
+LEVELS = {'easy': ('普通', 1.0, None), 'hard': ('高手', 1.2, .012), 'top': ('大师', 1.5, 0.0)}      # 名称, 赢了的积分倍数, 判断里掺多少杂音
+# 大师之间也各有脾气：(一天看几分, 五天看几分, 估计涨多少才买, 估计跌多少才卖)
+TEMPER = [(1, 1, .002, -.0015), (0, 1, .002, -.002), (2, 1, .002, -.002), (1, 1, .006, -.001), (1, 1, .001, -.006)]
 
 
 def tier(s):
@@ -47,8 +50,8 @@ def info():
     return dict(m, tier=t[1], k=t[2], bases=BASES, table=sorted(tab, key=lambda x: -x['score']), log=m['log'][-50:][::-1])
 
 
-def _bot(rows, s, end, style):
-    """电脑只看已经走出来的K线做决定，和真人一样。返回每根后的收益率。"""
+def _bot(rows, s, end, style, wish=None):
+    """电脑只看已经走出来的K线做决定，和真人一样。wish 是高手每根的 (想买, 想卖)。返回每根后的收益率。"""
     b = Book(10000, dict(frac=True, ban=True, t1=True))
     c = [r['p'][3] for r in rows]
     n1, n2 = R.choice([(5, 20), (5, 10), (10, 30), (3, 12)])
@@ -59,7 +62,9 @@ def _bot(rows, s, end, style):
         ma1, ma2 = sum(c[x - n1 + 1:x + 1]) / n1, sum(c[x - n2 + 1:x + 1]) / n2
         hi, lo = max(c[x - 20:x]), min(c[x - 10:x])
         want = None
-        if style == 0:
+        if wish:
+            want = wish[x - s][0] if not b.q else not wish[x - s][1]
+        elif style == 0:
             want = c[x] > ma1 > ma2 if not b.q else c[x] > ma2
         elif style == 1:
             want = c[x] > hi if not b.q else c[x] > lo
@@ -82,7 +87,14 @@ def _bot(rows, s, end, style):
     return out
 
 
-def new(typ, players=2, base=1000, parts=1):
+def _wish(g, noise, t):
+    w1, w5, a, z = t
+    e = [p * w1 + q * w5 + (R.gauss(0, noise) if noise else 0) for p, q in g]
+    return [(y > a, y < z) for y in e]
+
+
+def new(typ, players=2, base=1000, parts=1, level='top'):
+    level = level if level in LEVELS else 'top'
     players = max(2, min(5, int(players)))
     parts = max(1, min(10, int(parts)))
     m = me()
@@ -96,11 +108,13 @@ def new(typ, players=2, base=1000, parts=1):
     r.end = r.s + min(OPS, r.n)
     r.n = r.end - r.s
     r.title = '金币PK' if typ == 'coin' else '排名PK'
-    bots = []
-    for nm in R.sample(NAMES, players - 1):
-        cv = _bot(r.rows, r.s, len(r.rows) - 1, R.randrange(4))
+    bots, z = [], len(r.rows) - 1
+    g = brain.guess(r.rows, r.s, z, r.dates[r.s]) if level != 'easy' else None
+    ts = R.sample(TEMPER, len(TEMPER))
+    for k, nm in enumerate(R.sample(NAMES, players - 1)):
+        cv = _bot(r.rows, r.s, z, R.randrange(4), g and _wish(g, LEVELS[level][2], ts[k]))
         bots.append(dict(name=nm, curve=cv, speed=R.uniform(.75, 1.25), frozen=0.0, at=0))
-    p = dict(id=uuid.uuid4().hex[:10], typ=typ, round=r, bots=bots, t0=time.time(), secs=SECS, base=int(base), parts=parts, stake=stake, used=dict(time=0, line=0, freeze=0), done=None, msg='', lastbot=time.time())
+    p = dict(id=uuid.uuid4().hex[:10], typ=typ, level=level, round=r, bots=bots, t0=time.time(), secs=SECS, base=int(base), parts=parts, stake=stake, used=dict(time=0, line=0, freeze=0), done=None, msg='', lastbot=time.time())
     for k in [k for k, v in ROOMS.items() if time.time() - v['t0'] > 7200]:
         rounds.LIVE.pop(ROOMS.pop(k)['round'].id, None)
     ROOMS[p['id']] = p
@@ -127,7 +141,7 @@ def view(p):
         if left(p) <= 0:
             end(p)
     n = p['round'].n
-    return dict(id=p['id'], typ=p['typ'], rid=p['round'].id, left=round(left(p), 1), secs=p['secs'], stake=p['stake'], used=p['used'], done=p['done'], items=me()['items'], n=n,
+    return dict(id=p['id'], typ=p['typ'], level=LEVELS[p['level']][0], rid=p['round'].id, left=round(left(p), 1), secs=p['secs'], stake=p['stake'], used=p['used'], done=p['done'], items=me()['items'], n=n,
                 bots=[dict(name=b['name'], at=n if p['done'] else int(b['at']), rate=b['curve'][min(n if p['done'] else int(b['at']), len(b['curve']) - 1)], frozen=b['frozen'] > time.time()) for b in p['bots']])
 
 
@@ -195,7 +209,7 @@ def end(p, surrender=False):
     k = next(i for i, a in enumerate(ps) if a.get('me'))
     win = not surrender and k < len(ps) / 2 and (k == 0 or len(ps) > 2)
     if p['typ'] == 'rank':
-        res['delta'] = tier(m['score'])[2] if win else -1
+        res['delta'] = round(tier(m['score'])[2] * LEVELS[p['level']][1], 2) if win else -1
         m['score'] = round(m['score'] + res['delta'], 1)
         for b in p['bots']:
             m['bots'][b['name']] = round(m['bots'].get(b['name'], 0) + (-1 if win else 1), 1)
@@ -205,7 +219,7 @@ def end(p, surrender=False):
         m['items'][g] = m['items'].get(g, 0) + 1
         res['gift'] = g
     res.update(win=win, place=k + 1, players=ps, score=m['score'], tier=tier(m['score'])[1], total=m['coins'])
-    m['log'] = (m['log'] + [dict(t=time.time(), typ=p['typ'], win=win, place=k + 1, n=len(ps), rate=mine, delta=res['delta'], coins=res['coins'], name=r.name)])[-300:]
+    m['log'] = (m['log'] + [dict(t=time.time(), typ=p['typ'], level=LEVELS[p['level']][0], win=win, place=k + 1, n=len(ps), rate=mine, delta=res['delta'], coins=res['coins'], name=r.name)])[-300:]
     db.setkv('pk', m)
     p['done'] = res
     return res

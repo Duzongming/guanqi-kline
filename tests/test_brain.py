@@ -1,0 +1,59 @@
+"""电脑PK 的高手：不偷看后面、缺数据不出错、三档都能打；竞价题的归类。不联网。"""
+import sys, os, math, random, unittest
+from types import SimpleNamespace as O
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from gq import brain, pk, quiz as Q, data as D
+
+
+def rows(n, seed=1):
+    g, c, r = random.Random(seed), 10.0, []
+    for k in range(n):
+        p, o = c, c * (1 + g.gauss(0, .005))
+        c = max(p * .905, min(p * 1.095, o * (1 + g.gauss(0, .02))))
+        r.append(dict(p=[o, max(o, c) * 1.005, min(o, c) * .995, c], v=g.randint(10000, 90000), t=2.0, i=1000 * math.exp(g.gauss(0, .01)), l=[p * 1.1, p * .9]))
+    return r
+
+
+class T(unittest.TestCase):
+    def test_no_peek(self):
+        a = rows(400)
+        for d in (20100101, 20200101):
+            g = brain.guess(a, 300, 399, d)
+            self.assertEqual(len(g), 100); self.assertTrue(all(abs(x) < .3 for z in g for x in z)); self.assertGreater(len(set(g)), 20)
+            b = a[:351] + [dict(x, p=[1.0] * 4, v=1, i=0, l=None) for x in a[351:]]
+            self.assertEqual(brain.guess(b, 300, 350, d), g[:51])
+        self.assertNotEqual(brain.guess(a, 300, 320, 20100101), brain.guess(a, 300, 320, 20200101))
+
+    def test_missing(self):
+        """上市不久、没有大盘、没有涨跌停价也能判断。"""
+        a = [dict(x, i=0, l=None, t=0) for x in rows(80)]
+        self.assertEqual(len(brain.guess(a, 0, 79, 20200101)), 80)
+
+    def test_bot(self):
+        a = rows(400); g = brain.guess(a, 250, 399, 20200101)
+        for _, _, z in pk.LEVELS.values():
+            for t in pk.TEMPER:
+                self.assertEqual(len(pk._bot(a, 250, 399, 0, None if z is None else pk._wish(g, z, t))), 150)
+        up = [(True, False)] * 150
+        self.assertAlmostEqual(pk._bot(a, 250, 399, 0, up)[-1], a[399]['p'][3] / a[250]['p'][3] - 1, delta=.002)
+
+    def test_auday(self):
+        """竞价题只按昨天、开盘和收盘归类。"""
+        m = dict(kind='A', name='x', board='主板', code='600000')
+
+        def s(o, c, yc=10.0, yh=10.2):
+            B = [O(date=20260100 + k, o=10, h=10.2, l=9.8, c=10.0, v=1e6) for k in range(3)] + [O(date=20260104, o=10, h=yh, l=9.8, c=yc, v=1e6), O(date=20260105, o=o, h=max(o, c), l=min(o, c), c=c, v=1e6)]
+            return O(meta=m, bars=B, ref=[10, 10, 10, 10, yc], limit=[(11, 9)] * 4 + [(D.rnd(yc * 1.1), D.rnd(yc * .9))], label=[''] * 5, halt=[0] * 5, factor=[1] * 5)
+        self.assertIs(Q._auday('au_qiang', s(10.5, 10.0), 4), True); self.assertIs(Q._auday('au_qiang', s(10.5, 10.8), 4), False); self.assertIsNone(Q._auday('au_qiang', s(10.0, 9.0), 4)); self.assertIsNone(Q._auday('au_qiang', s(11, 11), 4))
+        self.assertIsNone(Q._auday('au_rzq', s(9.9, 9.5), 4)); self.assertIs(Q._auday('au_rzq', s(9.9, 9.5, yh=11), 4), True); self.assertIs(Q._auday('au_rzq', s(9.9, 10.2, yh=11), 4), False)
+        self.assertIs(Q._auday('au_xi', s(9.7, 10.2), 4), True); self.assertIs(Q._auday('au_xi', s(9.7, 9.5), 4), False)
+
+    def test_aubook(self):
+        way = [[k, 10 + k * .05, 0, 1000 + k * 100, 50] for k in range(10)] + [[9.5, 10.5, 0, 2100, 50]]
+        a = way + [[10, 10.6, 60000, 60000, 50]]
+        self.assertTrue(Q._aubook('au_qiang', a, 1e6)); self.assertFalse(Q._aubook('au_qiang', a, 1e7)); self.assertTrue(Q._aubook('au_rzq', a, 1e6)); self.assertFalse(Q._aubook('au_xi', a, 1e6)); self.assertFalse(Q._aubook('au_qiang', a[-1:], 1e6))
+        self.assertTrue(Q._aubook('au_xi', way[::-1][:0] + way + [[10, 9.8, 60000, 60000, -50]], 1e6))
+
+
+if __name__ == '__main__':
+    unittest.main()

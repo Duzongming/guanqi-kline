@@ -11,7 +11,7 @@
 3. 改完跑自检：
 
 ```bash
-python -W ignore -m unittest tests.test_engine tests.test_net tests.test_http tests.test_auction tests.test_decay tests.test_fetch tests.test_tdx tests.test_upd
+python -W ignore -m unittest tests.test_engine tests.test_net tests.test_http tests.test_auction tests.test_decay tests.test_fetch tests.test_tdx tests.test_upd tests.test_brain
 node tests/test_ind.js && node tests/test_myfx.js && node tests/test_peri.js
 ```
 

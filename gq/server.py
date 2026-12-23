@@ -655,7 +655,7 @@ def qz(a):
 def pkk(a):
     act = a.get('act')
     if act == 'new':
-        return pk.new('coin' if a.get('typ') == 'coin' else 'rank', a.get('players') or 2, a.get('base') or 1000, a.get('parts') or 1)
+        return pk.new('coin' if a.get('typ') == 'coin' else 'rank', a.get('players') or 2, a.get('base') or 1000, a.get('parts') or 1, a.get('level') or 'top')
     if act == 'info':
         return pk.info()
     if act == 'refill':

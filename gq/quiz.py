@@ -6,7 +6,11 @@ from .engine import Reject
 R = P.R
 BOOKS = {'demon': ('妖股', '四只都刚出首个涨停，哪一只之后 10 天内连出 4 板以上？'), 'zt': ('涨停', '哪一只下一个交易日涨停？'),
          'dragon': ('龙头', '同一行业的四只股票，哪一只在之后 20 天领涨全组？'), 'st': ('ST', '四只都是 ST 股，哪一只之后 20 天涨幅超过 20%？'),
-         'bottom': ('抄底', '四只都创 20 日新低，哪一只之后 20 天反弹超过 20%？'), 'top': ('逃顶', '四只都创 20 日新高，哪一只之后 20 天下跌超过 20%？')}
+         'bottom': ('抄底', '四只都创 20 日新低，哪一只之后 20 天反弹超过 20%？'), 'top': ('逃顶', '四只都创 20 日新高，哪一只之后 20 天下跌超过 20%？'),
+         'au_qiang': ('抢筹诱多', '四只竞价都在抢筹高开，哪一只是诱多，开盘后高开低走？'),
+         'au_rzq': ('弱转强诱多', '四只昨天都走弱、今天低开，竞价后段都在往上抬，哪一只是诱多，开盘后低开低走？'),
+         'au_xi': ('诱空吸筹', '四只竞价都被压低、低开 2% 以上，哪一只是诱空吸筹，开盘后一路走高？')}
+AUQ, AUFROM = ('au_qiang', 'au_rzq', 'au_xi'), 20250801            # 竞价题停在信号当天 9:25；逐笔的竞价明细 2025 年 8 月才有
 SHOW, AFT = 500, 21
 
 
@@ -96,6 +100,96 @@ def _dragon():
     raise Reject('这次没凑齐题目，请再点一次')
 
 
+def _auday(kind, s, x):
+    """只看日线：第 x 天的昨天和开盘合不合这类题，合的话开盘后是不是答案那种走法。True / False / 不能用 None。"""
+    b, l, y = s.bars[x], s.limit[x], x - 1
+    if not l or s.label[x] or s.halt[x] or l[1] + 1e-6 >= b.o or b.o >= l[0] - 1e-6:
+        return None
+    g, c = b.o / s.ref[x] - 1, b.c / b.o - 1
+    if kind == 'au_qiang':
+        return None if g < .02 else True if c <= -.04 else False if c >= .015 else None
+    if kind == 'au_rzq':
+        q = s.limit[y]
+        weak = q and not D.is_up(s, y) and s.bars[y].c / s.ref[y] < 1.03 and (s.bars[y].h >= q[0] - 1e-6 or D.is_up(s, y - 1))
+        return None if not weak or not -.05 <= g <= -.002 else True if c <= -.03 else False if c >= .015 else None
+    return None if g > -.02 else True if c >= .04 and b.c > s.ref[x] else False if c <= -.01 else None
+
+
+def _aubook(kind, a, prev):
+    """竞价过程合不合：四只都要合，光看竞价分不出谁是答案。"""
+    if len(a) < 12 or len(a[-1]) < 5 or a[-1][2] < prev * (.05 if kind == 'au_qiang' else .015):
+        return False
+    m, e = [z for z in a if 5 <= z[0] < 10], a[-1]       # 9:20 以后不能撤单
+    if len(m) < 4:
+        return False
+    if kind == 'au_qiang':
+        return e[1] > m[0][1] and e[3] > m[0][3]
+    if kind == 'au_rzq':
+        return e[1] >= min(z[1] for z in m) * 1.005 and e[1] > m[0][1]
+    return e[1] <= max(z[1] for z in a[:-1]) * .985
+
+
+def _auction(kind):
+    got, t0, seen = {True: [], False: []}, time.time(), set()
+    ids = [i for i, _ in _pool(kind)]
+
+    def cand():
+        while True:
+            i = R.choice(ids)
+            s = None if i in seen else _ser(i)
+            if not s:
+                continue
+            n = len(s.bars)
+            xs = [x for x in range(max(SHOW // 2, n - 400), n - AFT) if s.bars[x].date >= AUFROM]
+            R.shuffle(xs)
+            k = {}
+            for x in xs:
+                w = _auday(kind, s, x)
+                if w is not None and w not in k:
+                    k[w] = x
+            w = True if True in k and not got[True] else False if False in k else None      # 答案那种少见，先紧着找
+            if w is not None and (w or len(got[False]) < 3):
+                seen.add(i)
+                yield w, i, k[w], s.bars[k[w]].date, s.bars[k[w] - 1].v
+
+    def look(z):
+        try:
+            return _aubook(kind, D.auction(z[1], z[3]), z[4])
+        except Exception:
+            return None
+    it, bad = cand(), 0
+    while time.time() - t0 < 25:
+        q = [next(it) for _ in range(12)]
+        r = list(D._pool.map(look, q))
+        bad += r.count(None)
+        if bad > 20:
+            raise Reject('竞价数据没有取到，请检查网络后再点一次')
+        for z, k in zip(q, r):
+            if k:
+                got[z[0]].append((z[1], z[2]))
+        if got[True] and len(got[False]) >= 3:
+            return got[True][:1] + got[False][:3]
+    raise Reject('这次没凑齐题目，请再点一次')
+
+
+def _aufig(i, x, full):
+    """竞价图要的数据；full 是已经答对，带上当天的分时。"""
+    s = D.series(i, False)
+    b = s.bars[x]
+    o = dict(ref=round(s.ref[x], 3), prev=s.bars[x - 1].v)
+    try:
+        o['au'] = D.auction(i, b.date)
+    except Exception:
+        o['au'] = None
+    if full:
+        o.update(open=b.o, close=b.c, gap=b.o / s.ref[x] - 1, body=b.c / b.o - 1, day=b.c / s.ref[x] - 1)
+        try:
+            o['m'] = [z[0] for z in D.minute(i, b.date)]
+        except Exception:
+            o['m'] = []
+    return o
+
+
 def bars(i, a, z, scale=True):
     s = D.series(i, False)
     f0 = s.factor[min(z, len(s.bars) - 1)] if scale else 1
@@ -132,6 +226,8 @@ def new(kind):
     extra = ''
     if kind == 'dragon':
         items, extra = _dragon()
+    elif kind in AUQ:
+        items = _auction(kind)
     else:
         used = set()
         items = []
@@ -159,9 +255,12 @@ def put(qid, q):
 
 def show(qid, q=None):
     q = q or get(qid)
+    au = q['kind'] in AUQ                                # 竞价题：K线只给到前一天
     lim = int(db.kv('settings', {}).get('quizlimit', 30) or 0)
     o = dict(id=qid, kind=q['kind'], title=BOOKS[q['kind']][0], ask=BOOKS[q['kind']][1], done=q['done'], tries=q['tries'], think=q['think'],
-             left=max(0, lim - state()['used']) if lim else None, charts=[bars(i, x - SHOW + 1, x) for i, x in q['items']])
+             left=max(0, lim - state()['used']) if lim else None, charts=[bars(i, x - au - SHOW + 1, x - au) for i, x in q['items']])
+    if au:
+        o['aus'] = [_aufig(i, x, q['done']) for i, x in q['items']]
     if q['kind'] == 'dragon':
         o['ask'] = '【%s】' % q.get('ind', '') + o['ask'] if q['done'] else o['ask']
     if q['done']:
@@ -170,7 +269,7 @@ def show(qid, q=None):
             s = D.series(i, False)
             p = P.adj(s)
             o['reveal'].append(dict(sid=i, name=s.meta['name'], code=s.meta['code'], date=s.bars[x].date, up=max(p[x + 1:x + AFT]) / p[x] - 1, down=min(p[x + 1:x + AFT]) / p[x] - 1,
-                                    after=bars(i, x - SHOW + 1, x + AFT - 1)[-(AFT - 1):]))
+                                    after=bars(i, x - SHOW + 1, x + AFT - 1)[-(AFT - 1 + au):]))
     return o
 
 
@@ -198,6 +297,8 @@ def gate(qid, act):
     q = get(qid)
     if not q['done']:
         raise Reject('先答对这道题才能闯关')
+    if q['kind'] in AUQ:
+        raise Reject('竞价题没有闯关')
     i, x = q['items'][q['ans']]
     g = q['gate']
     if act == 'start' or not g:
@@ -227,5 +328,5 @@ def gate(qid, act):
 def books():
     st = state()
     lim = int(db.kv('settings', {}).get('quizlimit', 30) or 0)
-    return dict(books=[dict(k=k, name=v[0], ask=v[1], **st.get('books', {}).get(k, dict(n=0, first=0, gate=0, stars=0))) for k, v in BOOKS.items()],
+    return dict(books=[dict(k=k, name=v[0], ask=v[1], au=k in AUQ, **st.get('books', {}).get(k, dict(n=0, first=0, gate=0, stars=0))) for k, v in BOOKS.items()],
                 left=max(0, lim - st['used']) if lim else None, used=st['used'])
