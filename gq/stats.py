@@ -87,12 +87,20 @@ def _dd(vals):
 
 def summary(acc, plan=None, era=None):
     a = db.one('select * from accounts where id=?', acc)
-    rs = db.q('select id,t,secs,eq0,pnl,rate,section,n,opens,closes,wins,fees,hold,counted,data from rounds where acc=? and reset=0 order by t,id', acc)
+    rs = db.q('select id,entry,t,secs,eq0,pnl,rate,section,n,opens,closes,wins,fees,hold,counted,data from rounds where acc=? and reset=0 order by t,id', acc)
     if era:
         rs = [r for r in rs if r['t'] >= era]
     ids = {r['id'] for r in rs}
     cy = [c for c in db.q('select * from cycles where acc=? and reset=0 order by id', acc) if c['rid'] in ids]
-    out = dict(acc=a, rounds=len(rs))
+    by = {}
+    for r in rs:
+        x = by.setdefault(r['entry'], dict(entry=r['entry'], n=0, win=0, avg=0.0))
+        x['n'] += 1
+        x['win'] += r['pnl'] > 0
+        x['avg'] += r['rate']
+    for x in by.values():
+        x['avg'] /= x['n']
+    out = dict(acc=a, rounds=len(rs), all=db.one('select count(*) n from rounds where acc=?', acc)['n'], by=list(by.values()))
     unit = cy if a['mode'] == 'A' else [r for r in rs if r['counted']]
     P = [u['pnl'] for u in unit]
     g = [x for x in P if x > 0]

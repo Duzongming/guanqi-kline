@@ -364,6 +364,11 @@ def history(a):
         w.append('fav>0' if a['fav'] in (1, True, '1') and not a.get('folder') else 'fav=%d' % I(a, 'folder', 1))
     if a.get('noted'):
         w.append("note<>''")
+    if a.get('res') in ('win', 'loss'):
+        w.append('pnl>0' if a['res'] == 'win' else 'pnl<0')
+    if a.get('since'):
+        w.append('t>=?')
+        p.append(float(a['since']))
     if a.get('q'):
         s = '%' + str(a['q']) + '%'
         w.append(('rid in (select id from rounds where name like ? or sid like ?)' if cyc else '(name like ? or sid like ?)') + '')
@@ -373,7 +378,7 @@ def history(a):
     ws = ' and '.join(w)
     if cyc:
         rs = db.q('select c.*,r.title,r.name,r.sid,r.entry,r.plan from cycles c join rounds r on r.id=c.rid where %s order by c.%s,c.id desc limit ? offset ?' % (
-            ws.replace('acc=', 'c.acc=').replace('fav=', 'c.fav=').replace('fav>', 'c.fav>').replace('note<>', 'c.note<>'), o), *p, n, off)
+            ws.replace('acc=', 'c.acc=').replace('fav=', 'c.fav=').replace('fav>', 'c.fav>').replace('note<>', 'c.note<>').replace('pnl', 'c.pnl').replace('t>=', 'c.t>='), o), *p, n, off)
         tot = db.one('select count(*) n from cycles where ' + ws, *p)['n']
     else:
         rs = db.q('select id,acc,mode,entry,title,sid,name,t,secs,eq0,pnl,rate,section,n,opens,closes,wins,fees,hold,plan,fav,favt,note,counted,data from rounds where %s order by %s,id desc limit ? offset ?' % (ws, o), *p, n, off)
