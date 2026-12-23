@@ -1,0 +1,10 @@
+// 浏览器控制台里用：把一个页面上的每个按钮都点一次，列出毫无反应的。只在测试库上跑！
+window.clickAll = async (hash, skip) => {
+  const W = t => new Promise(r => setTimeout(r, t)), P = () => document.querySelector('#page'), dead = [], errs = []; let calls = 0; const f0 = window.fetch, ce = console.error;
+  window.fetch = (u, o) => { if (!/settings/.test(u)) calls++; return f0(u, o); }; console.error = (...a) => errs.push(a.map(x => x && x.message || String(x)).join(' ').slice(0, 160)); const oc = HTMLElement.prototype.click; let ext = 0; const mk = document.createElement; document.createElement = function (t) { const e = mk.call(document, t); if (t === 'a' || t === 'input') e.click = () => { ext++; }; return e; };
+  const S0 = JSON.stringify(GQ.S);
+  const go = async () => { while (GQ.mods.length) GQ.mods[0].end(null); document.querySelectorAll('.pop,.toast').forEach(p => p.remove()); if (location.hash !== '#/' + hash) location.hash = '#/' + hash; else GQ.render(); for (let i = 0; i < 40; i++) { await W(50); if (!P().querySelector('.spin') && P().textContent.length > 10) break; } await W(120); };
+  await go(); const names = [...P().querySelectorAll('button,.sw,tr.hv')].map(b => (b.innerText || b.className).trim().replace(/\s+/g, ' ').slice(0, 24)); let n = 0;
+  for (let i = 0; i < names.length; i++) { const seen = names.indexOf(names[i]); if (names.filter((x, j) => x === names[i] && j < i).length >= 2 || skip && skip.test(names[i])) continue; await go(); const b = [...P().querySelectorAll('button,.sw,tr.hv')][i]; if (!b || b.disabled || b.offsetParent === null) continue; n++; calls = 0; ext = 0; const h = location.hash, x = P().innerHTML, on = b.classList.contains('on'), s = JSON.stringify(GQ.S), t = document.querySelectorAll('.pop,.mask,.toast').length, fs = !!document.fullscreenElement; oc.call(b); await W(160); if (!(calls || ext || location.hash !== h || P().innerHTML !== x || document.querySelectorAll('.pop,.mask,.toast').length !== t || JSON.stringify(GQ.S) !== s || on || !!document.fullscreenElement !== fs)) dead.push(names[i]); }
+  await go(); window.fetch = f0; console.error = ce; document.createElement = mk; return { hash, n, dead, errs: [...new Set(errs)] };
+};

@@ -1,0 +1,15 @@
+name: 问题反馈
+description: 用不了、结果不对、界面有问题
+labels: [bug]
+body:
+  - type: dropdown
+    attributes: { label: 系统, options: [Windows, macOS（M 系列）, macOS（Intel）, 安卓, 源码运行] }
+    validations: { required: true }
+  - type: input
+    attributes: { label: 版本, placeholder: 1.1.0 }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: 怎么操作的，看到了什么, description: 有截图更好 }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: 日志（可选）, description: 窗口版在数据目录的 运行日志.txt，贴之前先检查有没有不想公开的内容, render: text }

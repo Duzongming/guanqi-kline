@@ -1,0 +1,36 @@
+# 签名密钥与本机配置：绝不上传
+*.jks
+*.keystore
+key.properties
+local.properties
+.env*
+
+# 个人训练记录（请用程序「历史」里的导出功能备份）
+data/guanqi.db*
+
+# 可重新下载或生成的内容
+data/cache/
+android/.tools/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/pack/
+android/test/*.png
+*.apk
+__pycache__/
+*.pyc
+node_modules/
+*.log
+
+# 只留在本机：自己的公式、自取的行情、个人设置
+/private/
+/data/
+/android/env.sh
+/.probe/
+/dist/
+/build/
+/release/
+/dmg/
+/android/test/
+/保存到GitHub.bat
+/观棋K线*.apk

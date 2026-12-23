@@ -1,0 +1,23 @@
+name: 自检
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest, macos-latest], python: ['3.9', '3.12'] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env: { PYTHONUTF8: '1', GQ_NOFIND: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '${{ matrix.python }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: python -W ignore -m unittest tests.test_engine tests.test_net tests.test_http tests.test_auction tests.test_decay tests.test_fetch
+      - run: node tests/test_ind.js
+      - run: node tests/test_myfx.js
+      - run: node tests/test_peri.js

@@ -1,0 +1,56 @@
+# 推送 v 开头的标签就打包 Windows 和 macOS 版，放进同名的发布草稿；安卓包要签名，在本机打好再传（见 docs/打包.md）
+name: 打包
+on:
+  push: { tags: ['v*'] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64 }
+          - { os: macos-14, name: macos-arm64 }
+          - { os: macos-15-intel, name: macos-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    env: { PYTHONUTF8: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r packaging/requirements.txt
+      - run: pyinstaller --noconfirm packaging/guanqi.spec
+      - name: 版本号
+        run: echo "V=$(python -c "import re;print(re.search(r\"VERSION = '(.+?)'\",open('desktop.py',encoding='utf-8').read())[1])")" >> "$GITHUB_ENV"
+      - name: Windows 自检并压缩
+        if: runner.os == 'Windows'
+        run: |
+          GQ_HOME="$RUNNER_TEMP/h" "dist/观棋K线/观棋K线.exe" --check
+          cd dist && 7z a -tzip "../GuanqiKline-$V-${{ matrix.name }}.zip" "观棋K线" > /dev/null
+      - name: macOS 自检、开窗截图、做 dmg
+        if: runner.os == 'macOS'
+        run: |
+          A="dist/观棋K线.app"
+          GQ_HOME="$RUNNER_TEMP/h" "$A/Contents/MacOS/GuanqiKline" --check
+          open "$A"; sleep 25
+          curl -sf http://127.0.0.1:8720/ping
+          screencapture -x mac.png || true
+          pkill GuanqiKline || true
+          mkdir dmg && cp -R "$A" dmg/ && ln -s /Applications dmg/Applications
+          for i in 1 2 3; do hdiutil create -volname "观棋K线" -srcfolder dmg -ov -format UDZO "GuanqiKline-$V-${{ matrix.name }}.dmg" && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            GuanqiKline-*
+            mac.png
+          if-no-files-found: error
+      - name: 放进发布草稿
+        if: github.ref_type == 'tag'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "观棋K线 $GITHUB_REF_NAME" --notes "" || true
+          gh release upload "$GITHUB_REF_NAME" GuanqiKline-* --clobber

@@ -1,0 +1,7 @@
+name: 功能建议
+description: 想要什么功能
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: { label: 想要什么，用在什么时候 }
+    validations: { required: true }

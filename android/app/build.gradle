@@ -1,0 +1,22 @@
+plugins { id 'com.android.application'; id 'com.chaquo.python' }
+// 签名：android/key.properties（pw=密码）和 android/guanqi.jks，自己生成，不进仓库；没有就用调试签名
+def ks = new Properties(), kf = file('../key.properties'); if (kf.exists()) kf.withInputStream { ks.load(it) }
+android {
+    namespace 'com.guanqi.kline'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'com.guanqi.kline'
+        minSdk 26
+        targetSdk 34
+        versionCode 2
+        versionName '1.1.0'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    if (kf.exists()) signingConfigs { rel { storeFile file('../guanqi.jks'); storePassword ks.pw; keyAlias 'guanqi'; keyPassword ks.pw } }
+    buildTypes { release { minifyEnabled false; signingConfig kf.exists() ? signingConfigs.rel : signingConfigs.debug } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    androidResources { noCompress 'xz' }
+    lint { checkReleaseBuilds false }
+}
+chaquopy { defaultConfig { version '3.12'; buildPython(System.getenv('GQ_PYTHON') ?: 'python') } }
