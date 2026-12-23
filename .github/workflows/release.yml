@@ -11,15 +11,15 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, name: windows-x64 }
-          - { os: macos-14, name: macos-arm64 }
+          - { os: macos-latest, name: macos-arm64 }
           - { os: macos-15-intel, name: macos-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults: { run: { shell: bash } }
     env: { PYTHONUTF8: '1' }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
       - run: pip install -r packaging/requirements.txt
       - run: pyinstaller --noconfirm packaging/guanqi.spec
@@ -41,7 +41,7 @@ jobs:
           pkill GuanqiKline || true
           mkdir dmg && cp -R "$A" dmg/ && ln -s /Applications dmg/Applications
           for i in 1 2 3; do hdiutil create -volname "观棋K线" -srcfolder dmg -ov -format UDZO "GuanqiKline-$V-${{ matrix.name }}.dmg" && break; sleep 5; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.name }}
           path: |
