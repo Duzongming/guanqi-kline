@@ -14,7 +14,7 @@ def q(i, last, o=10.0, h=11.0, l=9.5, c=10.5, vol=1000, amt=1050000, pre=10.0):
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(); self.net = True; self.asked = []
-        P = [mock.patch.object(D, 'TDX', self.d), mock.patch.object(U, '_today', lambda: 20250106), mock.patch.object(U, 'bars', self.bars),
+        P = [mock.patch.object(D, 'TDX', self.d), mock.patch.object(D, 'OVER', False), mock.patch.object(D, 'CACHE', self.d), mock.patch.dict(D._more, clear=True), mock.patch.object(U, '_today', lambda: 20250106), mock.patch.object(U, 'bars', self.bars),
              mock.patch.object(D, 'http', self.http), mock.patch.dict(U._st, run=True, p=0.0, n=0, err='', last=0)]
         for p in P:
             p.start(); self.addCleanup(p.stop)
@@ -68,6 +68,25 @@ class T(unittest.TestCase):
         with open(U._path('sh000001'), 'r+b') as f:
             f.seek(16); f.write(struct.pack('<I', 900))
         U._run(); self.assertIn('没网', U._st['err']); self.assertEqual((U.ends(), len(self.rows('sh600000'))), (20250102, 1))
+
+
+    def test_over(self):
+        """用通达信的日线：它的文件一个字节都不能动，缺的日子另存；它自己下载了以后以它的为准。"""
+        F = lambda: {i: open(U._path(i), 'rb').read() for i in ('sh000001', 'sh600000', 'sz000004', 'sh881001')}
+        L = lambda i: [x[0] for x in struct.iter_unpack('<IIIIIfII', D.raw_day(i))]
+        with mock.patch.object(D, 'OVER', True):
+            a = F(); U._run(True)
+            self.assertEqual((U._st['err'], U.ends(), F() == a), ('', 20250106, True))
+            for i in ('sh000001', 'sh600000', 'sh881001'):
+                self.assertEqual(L(i), [20250103, 20250106])
+            self.assertEqual(L('sz000004'), [20250102, 20250103, 20250106]); self.assertEqual(L('sz000002'), [20250103])
+            n = os.path.getsize(D._mpath()); U._run(True); self.assertEqual(os.path.getsize(D._mpath()), n)
+            with open(D._mpath(), 'ab') as f:
+                f.write(b'half')                         # 写到一半断电
+            D._more.clear(); self.assertEqual(L('sh600000'), [20250103, 20250106])
+            D.more_add([('sh600000', struct.pack('<IIIIIfII', 20250107, 1, 1, 1, 1, 1, 1, 0))]); D._more.clear(); self.assertEqual(L('sh600000'), [20250103, 20250106, 20250107])
+            self.put('sh600000', 20250106)
+            self.assertEqual((L('sh600000'), D.raw_day('sh600000')[4:8]), ([20250106, 20250107], struct.pack('<I', 1000)))
 
 
 if __name__ == '__main__':

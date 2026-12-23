@@ -92,13 +92,7 @@ def _memo(k, f):
 
 def _breadth(i):
     """本机指数日线最后 4 个字节是当天的上涨、下跌家数。"""
-    mk, code = i[:2], '999999' if i == 'sh000001' else i[2:]
-    try:
-        with open(os.path.join(D.TDX, 'vipdoc', mk, 'lday', mk + code + '.day'), 'rb') as f:
-            b = f.read()
-    except OSError:
-        return {}
-    return {x[0]: (x[7], x[8]) for x in struct.iter_unpack('<IIIIIfIHH', b[:len(b) // 32 * 32]) if x[7] + x[8]}
+    return {x[0]: (x[7], x[8]) for x in struct.iter_unpack('<IIIIIfIHH', D.raw_day(i)) if x[7] + x[8]}
 
 
 def _hymap():

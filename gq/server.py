@@ -612,6 +612,7 @@ def items(a):
 @api('hub')
 def hub(a):
     """工具页每个模块上的那行小字。"""
+    upd.auto()
     n = {r['kind']: r['n'] for r in db.q('select kind,count(*) n from items group by kind')}
     day = time.strftime('%Y-%m-%d')
     plans = [json.loads(r['data']) for r in db.q("select data from items where kind='plan'")]
@@ -657,7 +658,9 @@ def stocksig(a):
 
 @api('signals')
 def sig(a):
-    return signals.get(a.get('date'))
+    upd.auto()
+    u = upd.go()
+    return dict(signals.get(a.get('date')), upd={k: u[k] for k in ('run', 'p', 'err', 'last')})
 
 
 # ---- 练习册 ----
@@ -816,6 +819,7 @@ def main():
     fetch.start()
     if fetch.st['ok']:
         threading.Thread(target=D.universe, daemon=True).start()
+    upd.auto()
     _open()
     print('观棋K线已启动：http://127.0.0.1:%d/  （关闭这个窗口就会停止）' % PORT)
     try:

@@ -1,9 +1,9 @@
-"""更新自己取的日线：向行情服务器要最近几天的，接到日线文件后面。用本机通达信的日线时不用它，通达信目录始终只读。"""
+"""更新日线：向行情服务器要最近几天的，接到自己取的日线文件后面。用本机通达信的日线时，它还没下载的日子另存一份（见 data.raw_day），通达信目录始终只读。"""
 import os, struct, threading, time, datetime as dt
 import concurrent.futures as cf
 from . import data as D, tdx
 
-ON = bool(os.environ.get('GQ_APP')) or D.TDX == D.OWN
+ON = not D.OVER
 MK = {'sz': 0, 'sh': 1, 'bj': 2}
 _st = dict(run=False, p=0.0, n=0, err='', last=0)
 _l = threading.Lock()
@@ -56,24 +56,45 @@ def pack(i, kind, r):
 
 def one(i, kind, now, last):
     """补一只，返回新加的根数。"""
-    p = _path(i)
-    if not os.path.exists(p):
+    d = _tail(i)
+    if not d or d >= last:
         return 0
-    with open(p, 'r+b') as f:
-        f.seek(0, 2)
-        n = f.tell() // 32
-        f.seek((n - 1) * 32)
-        d = struct.unpack('<I', f.read(4))[0]
-        if d >= last:
-            return 0
-        g = (dt.date(now // 10000, now // 100 % 100, now % 100) - dt.date(d // 10000, d // 100 % 100, d % 100)).days
-        r = bars(MK[i[:2]], '999999' if i == 'sh000001' else i[2:], min(800, g * 5 // 7 + 4), kind in 'IZ')
-        new = [x for x in r if d < x[0] <= last and x[4] > 0 and x[6] >= 1]
-        if new and r[0][0] > d and len(r) >= 800:        # 隔得太久，中间接不上
-            return 0
-        f.seek(n * 32)
-        f.write(b''.join(pack(i, kind, x) for x in new))
-        return len(new)
+    g = (dt.date(now // 10000, now // 100 % 100, now % 100) - dt.date(d // 10000, d // 100 % 100, d % 100)).days
+    r = bars(MK[i[:2]], '999999' if i == 'sh000001' else i[2:], min(800, g * 5 // 7 + 4), kind in 'IZ')
+    new = [x for x in r if d < x[0] <= last and x[4] > 0 and x[6] >= 1]
+    if new and r[0][0] > d and len(r) >= 800:            # 隔得太久，中间接不上
+        return 0
+    if new:
+        _add([(i, b''.join(pack(i, kind, x) for x in new))])
+    return len(new)
+
+
+def _add(L):
+    """把 [(品种, 日线字节)] 接到各自后面。"""
+    if D.OVER:
+        return D.more_add(L)
+    for i, b in L:
+        with open(_path(i), 'r+b') as f:
+            f.seek(0, 2)
+            f.seek(f.tell() // 32 * 32)
+            f.write(b)
+
+
+def _row(i):
+    """最后一根日线的 32 字节，没有是空。"""
+    try:
+        with open(_path(i), 'rb') as f:
+            n = f.seek(0, 2) // 32
+            f.seek(max(0, n - 1) * 32)
+            b = f.read(32)
+    except OSError:
+        return b''
+    if D.OVER and len(b) == 32:
+        with D._mlock:
+            a = D._mget().get(i, b'')[-32:]
+        if a and struct.unpack('<I', a[:4]) > struct.unpack('<I', b[:4]):
+            return a
+    return b if len(b) == 32 else b''
 
 
 def _today():
@@ -83,12 +104,7 @@ def _today():
 
 
 def ends():
-    try:
-        with open(_path('sh000001'), 'rb') as f:
-            f.seek(-32, 2)
-            return struct.unpack('<I', f.read(4))[0]
-    except OSError:
-        return 0
+    return _tail('sh000001')
 
 
 def _qt(ids):
@@ -111,9 +127,7 @@ def _days(now):
         if len(v) < 40:
             raise
         q = int(v[30][:8])
-        with open(_path('sh000001'), 'rb') as f:
-            f.seek(-32, 2)
-            c = struct.unpack('<IIIII', f.read(20))[4]
+        c = struct.unpack('<IIIII', _row('sh000001')[:20])[4]
         if q <= e or q > now and abs(float(v[4]) * 100 - c) < 2:
             return 0, e                                  # 已经是最新
         if q > now or abs(float(v[4]) * 100 - c) >= 2:   # 差了不止一天，报价补不了
@@ -123,12 +137,8 @@ def _days(now):
 
 def _tail(i):
     """日线文件最后一根的日期，没有是 0。"""
-    try:
-        with open(_path(i), 'rb') as f:
-            f.seek(-32, 2)
-            return struct.unpack('<I', f.read(4))[0]
-    except OSError:
-        return 0
+    b = _row(i)
+    return struct.unpack('<I', b[:4])[0] if b else 0
 
 
 def quote(i, kind, v, last):
@@ -158,6 +168,7 @@ def _quick(L, prev, last):
             q = _qt([i for i, _ in b])
         except D.DataError:
             return
+        w = []
         for i, v in q.items():
             try:
                 r = quote(i, K[i], v, last) if i in K else None
@@ -165,10 +176,11 @@ def _quick(L, prev, last):
                 r = None
             if r is not None:
                 if r:
-                    with open(_path(i), 'ab') as f:
-                        f.write(r)
+                    w.append((i, r))
                     _st['n'] += 1
                 done.add(i)
+        if w:
+            _add(w)
         _st['p'] = min(.9, _st['p'] + .9 / len(B))
     with cf.ThreadPoolExecutor(4) as ex:
         list(ex.map(get, B))
@@ -243,7 +255,17 @@ def _run(fast=False):
 
 def go(act=None, fast=False):
     with _l:
-        if act == 'start' and ON and not _st['run']:
+        if act == 'start' and not _st['run']:
             _st.update(run=True, p=0.0, n=0, err='')
             threading.Thread(target=_run, args=(fast,), daemon=True).start()
-    return dict(_st, on=ON, last=ends() if ON else 0)
+    return dict(_st, on=ON, last=ends())
+
+
+_at = [0.0]
+
+
+def auto():
+    """用本机通达信时：它还没有最近一天的日线，就在后台自己补。十分钟内只试一次。"""
+    if D.OVER and time.time() - _at[0] > 600 and 0 < ends() < _today():
+        _at[0] = time.time()
+        go('start')

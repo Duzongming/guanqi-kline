@@ -1,5 +1,5 @@
 """行情数据：本机通达信日线（只读）+ 腾讯/新浪历史 + 通达信分时。全部缓存到 data/cache。"""
-import os, re, struct, json, gzip, time, threading, urllib.request, urllib.error, datetime as dt
+import os, re, struct, json, gzip, time, zlib, threading, urllib.request, urllib.error, datetime as dt
 import concurrent.futures as cf
 from collections import namedtuple
 from . import net, tdx
@@ -41,6 +41,7 @@ def _tdx_root():
 
 
 TDX = _tdx_root()
+OVER = not os.environ.get('GQ_APP') and TDX != OWN         # 用的是本机通达信：它的文件只读，它还没下载的日子另存一份
 _op = net.opener   # 国内行情直连，不走代理
 _pool = cf.ThreadPoolExecutor(12)
 Bar = namedtuple('Bar', 'date o h l c v amt')
@@ -441,19 +442,70 @@ def search(q, kind=None, n=30):
 
 
 # ---------- 日线 ----------
-def local_day(i):
-    mk, code = i[:2], i[2:]
-    p = os.path.join(TDX, 'vipdoc', mk, 'lday', mk + (code if i != 'sh000001' else '999999') + '.day')
+_more, _mlock = {}, threading.Lock()
+
+
+def _mpath():
+    """通达信没下载的日子存在这里，每条是 8 字节品种加 32 字节日线。换了通达信目录就另起一份，免得接不上。"""
+    return os.path.join(CACHE, 'more_%08x.bin' % zlib.crc32(os.path.normcase(TDX).encode()))
+
+
+def _mget():
+    p = _mpath()
+    if p not in _more:
+        r = {}
+        try:
+            with open(p, 'rb') as f:
+                b = f.read()
+        except OSError:
+            b = b''
+        for k in range(0, len(b) - 39, 40):
+            r[b[k:k + 8].decode('ascii', 'replace')] = r.get(b[k:k + 8].decode('ascii', 'replace'), b'') + b[k + 8:k + 40]
+        _more[p] = r
+    return _more[p]
+
+
+def more_add(L):
+    """L: [(品种, 几根日线的字节)]"""
+    with _mlock:
+        m, b = _mget(), b''
+        for i, r in L:
+            m[i] = m.get(i, b'') + r
+            b += b''.join(i.encode() + r[k:k + 32] for k in range(0, len(r), 32))
+        with open(_mpath(), 'ab') as f:
+            f.seek(0, 2)
+            f.truncate(f.tell() // 40 * 40)              # 上次写到一半断电，丢掉不完整的那条
+            f.write(b)
+
+
+def raw_day(i):
+    """本机日线文件的原始字节，后面接上另外补的。通达信自己下载过的日子以它的为准。"""
+    mk = i[:2]
+    p = os.path.join(TDX, 'vipdoc', mk, 'lday', mk + (i[2:] if i != 'sh000001' else '999999') + '.day')
     if not os.path.exists(p):
         p = os.path.join(TDX, 'vipdoc', mk, 'lday', i + '.day')
     try:
-        d = open(p, 'rb').read()
+        with open(p, 'rb') as f:
+            d = f.read()
     except OSError:
+        return b''
+    d = d[:len(d) // 32 * 32]
+    if OVER and d:
+        with _mlock:
+            a = _mget().get(i, b'')
+        t = d[-32:-28]
+        d += b''.join(a[k:k + 32] for k in range(0, len(a), 32) if struct.unpack('<I', a[k:k + 4]) > struct.unpack('<I', t))
+    return d
+
+
+def local_day(i):
+    d = raw_day(i)
+    if not d:
         return []
     k = universe().get(i, {}).get('kind')
     dv = 1000.0 if k in ('E', 'C') else 100.0
     r = []
-    for a in struct.iter_unpack('<IIIIIfII', d[:len(d) // 32 * 32]):
+    for a in struct.iter_unpack('<IIIIIfII', d):
         if a[1] and a[4]:
             v = a[6] if a[7] >> 16 != 0xc364 else a[6] * 100 + (a[7] & 0xffff)      # 量太大时按 100 份一单位存
             r.append(Bar(a[0], a[1] / dv, a[2] / dv, a[3] / dv, a[4] / dv, v, a[5]))
