@@ -36,16 +36,27 @@ const MI = [
   '<path d="M48 34l23 12v5H25v-5zM29 54h7v16h-7zM44.500 54h7v16h-7zM60 54h7v16h-7zM25 72h46v6H25z" class="s"/>',
   '<path d="M26 44l11 10 11-18 11 18 11-10-5 26H31zM31 73h34v5H31z" class="s"/><circle cx="48" cy="61" r="4" class="h"/>'
 ];
-const medal = lv => {
-  const [a, b] = MC[lv].split(','), g = 'mg' + lv, f = 'fill="url(#' + g + ')"', T = lv > 2 ? '#ffe9b0' : '#fff';
+// 电脑PK 的 6 个段位：斗笠、弓箭、长剑、双剑、令旗、太极。[颜色, 外框相当于哪一级, 图案]
+const PKM = { '绿林勇士·末': ['#b3b8ae,#6d7568', 0, '<path d="M48 40L74 64c-8 5-17 7-26 7s-18-2-26-7z" class="s"/><path d="M35 58c8 3 18 3 26 0" class="d"/>'],
+  '绿林勇士': ['#8fd08a,#2f7a3c', 1, '<path d="M40 37c22 4 27 24 17 41" stroke-width="4.500"/><path d="M40 37l17 41" stroke-width="2"/><path d="M29 66l34-15" stroke-width="3.500"/><path d="M71 47l-11 0 5 9z" class="s"/>'],
+  '闲散侠客': ['#86c5f2,#2767a8', 2, '<path d="M66 35l-3 12-19 19-6-6 19-19z" class="s"/><path d="M33 59l12 12M38 66l-8 8" stroke-width="4.500"/>'],
+  '绝世高手': ['#c7a0ff,#6433c4', 4, '<path d="M69 33l-3 11-23 24-5-5 23-24zM27 33l3 11 23 24 5-5-23-24z" class="s"/><path d="M33 61l10 10M63 61L53 71M36 68l-6 7M60 68l6 7" stroke-width="4"/>'],
+  '股林盟主': ['#ff8a7d,#b3202c', 7, '<path d="M36 36v43" stroke-width="4.500"/><path d="M39 37h30l-8 10 8 11H39z" class="s"/><path d="M45 47.500h10" class="d"/>'],
+  '顶级宗师': ['#ffe894,#d9880c', 9, '<circle cx="48" cy="58" r="20" class="s"/><path d="M48 38a10 10 0 0 1 0 20 10 10 0 0 0 0 20 20 20 0 0 0 0-40z" class="h"/><circle cx="48" cy="48" r="3.200" class="h"/><circle cx="48" cy="68" r="3.200" class="s"/>'] };
+let gid = 0;
+const medal = lv => badge(MC[lv], lv, MI[lv]), badge = (col, lv, pic) => {
+  const [a, b] = col.split(','), g = 'mg' + ++gid, f = 'fill="url(#' + g + ')"', T = lv > 2 ? '#ffe9b0' : '#fff';
   const rib = '<path d="M34 4h12l6 26H40zM62 4H50l-6 26h12z" fill="' + b + '"/><path d="M38 4h4l6 26h-4zM58 4h-4l-6 26h4z" fill="#fff" opacity=".55"/>';
   const disc = '<circle cx="48" cy="58" r="33" ' + f + '/><circle cx="48" cy="58" r="28" fill="none" stroke="' + T + '" stroke-opacity=".6" stroke-width="2"/>';
   const shield = '<path d="M48 18l33 9v29c0 17-13 28-33 36-20-8-33-19-33-36V27z" ' + f + ' stroke="' + T + '" stroke-width="3"/>';
   const burst = '<path d="M' + Array.from({ length: 32 }, (_, i) => { const r = i % 2 ? 35 : 41, t = i / 32 * 6.2832; return (48 + r * Math.sin(t)).toFixed(1) + ' ' + (57 - r * Math.cos(t)).toFixed(1); }).join('L') + 'z" fill="' + T + '"/><circle cx="48" cy="57" r="33" ' + f + '/>';
   const wing = '<path d="M20 78C4 70-2 52 2 30c6 8 10 10 17 12M76 78c16-8 22-26 18-48-6 8-10 10-17 12" fill="' + T + '" stroke="' + b + '" stroke-width="2"/>', star = '<path d="M48 2l3.500 8 8.500.8-6.500 5.700 2 8.500-7.500-4.500-7.500 4.500 2-8.500L36 10.800l8.500-.8z" fill="#ffe08a" stroke="' + b + '"/>';
-  return '<svg class="medal" viewBox="0 0 96 100" aria-hidden="true"><defs><linearGradient id="' + g + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + a + '"/><stop offset="1" stop-color="' + b + '"/></linearGradient></defs>' + (lv === 0 ? disc : lv < 3 ? rib + disc : lv < 6 ? shield : (lv === 9 ? wing : '') + burst + (lv > 7 ? star : '')) + '<g class="mi0" style="--d:' + b + '">' + MI[lv] + '</g></svg>';
+  return '<svg class="medal" viewBox="0 0 96 100" aria-hidden="true"><defs><linearGradient id="' + g + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + a + '"/><stop offset="1" stop-color="' + b + '"/></linearGradient></defs>' + (lv === 0 ? disc : lv < 3 ? rib + disc : lv < 6 ? shield : (lv === 9 ? wing : '') + burst + (lv > 7 ? star : '')) + '<g class="mi0" style="--d:' + b + '">' + pic + '</g></svg>';
 };
-const wan = v => v >= 1e8 ? v / 1e8 + ' 亿' : v / 1e4 + ' 万', tiers = bal => { const L = Q.hm.TIERS, k = Q.hm.tier(bal, 1), n = L[k + 1]; Q.modal('等级', '<p class="sub">' + (n ? '再赚 ' + num(n[1] - bal) + ' 升到「' + n[0] + '」。' : '已经是最高等级。') + '资产跌下去，等级也会降。</p><div class="tgr">' + L.map(([t, v], i) => '<div class="' + (i === k ? 'on' : i > k ? 'no' : '') + '">' + medal(i) + '<b>' + t + '</b><small>' + (i ? wan(v) + '起' : wan(L[1][1]) + '以下') + '</small></div>').join('') + '</div>', null); };
+Q.pkBadge = n => PKM[n] ? badge(...PKM[n]) : '';
+// 等级一览：L 是 [徽章, 名称, 门槛]，k 是现在这一级
+const levels = Q.levels = (title, say, L, k) => Q.modal(title, '<p class="sub">' + say + '</p><div class="tgr' + (L.length === 6 ? ' t6' : '') + '">' + L.map(([m, t, v], i) => '<div class="' + (i === k ? 'on' : i > k ? 'no' : '') + '">' + m + '<b>' + t + '</b><small>' + v + '</small></div>').join('') + '</div>', null);
+const wan = v => v >= 1e8 ? v / 1e8 + ' 亿' : v / 1e4 + ' 万', tiers = bal => { const L = Q.hm.TIERS, k = Q.hm.tier(bal, 1), n = L[k + 1]; levels('等级', (n ? '再赚 ' + num(n[1] - bal) + ' 升到「' + n[0] + '」。' : '已经是最高等级。') + '资产跌下去，等级也会降。', L.map(([t, v], i) => [medal(i), t, i ? wan(v) + '起' : wan(L[1][1]) + '以下']), k); };
 const IC = { spec: 'target', blind: 'eye', random: 'dice', naked: 'bars', zt: 'rocket', first: 'spark', lian: 'fire', up: 'up2', dn: 'dn2', dt: 'drop', ldt: 'dn2', vp: 'vol', fs: 'wave', hot: 'fire', fanbao: 'swap', qiang: 'play', rzq: 'trend', dragon: 'fire', ultra: 'spark', daban: 'rocket', erban: 'rocket', fanhe: 'up2', zhaban: 'drop', hui: 'fire', tupo: 'trend', cai: 'wave', di: 'vol', chaodi: 'target', gao: 'drop', heng: 'bars', xin: 'spark', zuot: 'swap', index: 'trend', fut: 'swap', hk: 'globe', us: 'globe', cb: 'bond', etf: 'pie' };
 const CO = { spec: 6, blind: 0, random: 5, naked: 8, zt: 2, first: 1, lian: 7, up: 2, dn: 4, dt: 4, ldt: 8, vp: 1, fs: 3, hot: 7, fanbao: 5, qiang: 2, rzq: 0, dragon: 1, ultra: 3, daban: 6, erban: 7, fanhe: 4, zhaban: 8, hui: 2, tupo: 7, cai: 0, di: 1, chaodi: 4, gao: 8, heng: 6, xin: 5, zuot: 1, index: 7, fut: 3, hk: 1, us: 4, cb: 5, etf: 0 };
 const PER = [['q', '本季'], ['m', '近一月'], ['w', '近一周'], ['d', '今天']]; let per = 'q';
