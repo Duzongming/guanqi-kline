@@ -566,6 +566,7 @@ def items(a):
     act = a.get('act')
     if act == 'save':
         d = a.get('data') or {}
+        d.pop('last', None)                              # 读的时候附上的现价，不存
         if k == 'pred' and not a.get('iid'):
             s = D.series(d['sid'], False)
             if not s.bars:
@@ -597,7 +598,23 @@ def items(a):
         out = [signals.check(p) for p in out]
         f = [p for p in out if p['state'] == '到期']
         return dict(rows=out, sum=dict(n=len(out), done=len(f), win=sum(p['win'] for p in f) / len(f) if f else None, avg=sum(p['r'] for p in f) / len(f) if f else None, days=sum(int(p['days']) for p in out) / len(out) if out else None))
+    if k in ('plan', 'diary'):
+        now = {i: signals.last(i) for i in {p.get('sid') for p in out} if i}
+        out = [dict(p, last=now.get(p.get('sid'))) for p in out]
     return dict(rows=out)
+
+
+@api('hub')
+def hub(a):
+    """工具页每个模块上的那行小字。"""
+    n = {r['kind']: r['n'] for r in db.q('select kind,count(*) n from items group by kind')}
+    day = time.strftime('%Y-%m-%d')
+    plans = [json.loads(r['data']) for r in db.q("select data from items where kind='plan'")]
+    t = db.q("select max(t) t from items where kind='note'")[0]['t']
+    k, h, b = pk.me(), hpk.stat(), quiz.books()
+    return dict(n=n, due=sum(1 for p in plans if not p.get('done') and p.get('when') and str(p['when'])[:10] <= day), note=bool(t and time.strftime('%Y-%m-%d', time.localtime(t)) == day),
+                pk=dict(tier=pk.tier(k['score'])[1], win=k['win'], lose=k['lose']), hpk=dict(n=h['n'], ahead=h['ahead']), quiz=dict(done=sum(x['n'] for x in b['books']), left=b['left']),
+                fav=sum(db.q('select count(*) n from %s where fav>0' % x)[0]['n'] for x in ('rounds', 'cycles')))
 
 
 @api('guess')

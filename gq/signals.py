@@ -93,6 +93,15 @@ def quote(x):
     return dict(price=s.bars[n].c, date=s.bars[n].date, chg=s.bars[n].c / (s.ref[n] or s.bars[n - 1].c) - 1, since=a / (s.bars[k].c * s.factor[k]) - 1, ind=D.industry(x['sid']))
 
 
+def last(sid):
+    """本机最后一根日线：{price, date}；没有就 None。"""
+    try:
+        b = D.series(sid, False).bars[-1]
+        return dict(price=b.c, date=b.date)
+    except Exception:
+        return None
+
+
 def check(p):
     """预测到期核对。p: {sid, dir, days, date, price}"""
     try:

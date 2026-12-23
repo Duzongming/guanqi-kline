@@ -358,7 +358,7 @@ def show(qid, q=None):
     q = q or get(qid)
     au = q['kind'] in AUQ                                # 竞价题：K线只给到前一天
     lim = int(db.kv('settings', {}).get('quizlimit', 30) or 0)
-    o = dict(id=qid, kind=q['kind'], title=BOOKS[q['kind']][0], ask=BOOKS[q['kind']][1], done=q['done'], tries=q['tries'], think=q['think'],
+    o = dict(id=qid, kind=q['kind'], title=BOOKS[q['kind']][0], ask=BOOKS[q['kind']][1], done=q['done'], tries=q['tries'], think=q['think'], fav=bool(q.get('fav')),
              left=max(0, lim - state()['used']) if lim else None, charts=[bars(i, x - au - SHOW + 1, x - au) for i, x in q['items']])
     if au:
         o['aus'] = [_aufig(i, x, q['done']) for i, x in q['items']]

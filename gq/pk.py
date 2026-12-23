@@ -47,7 +47,7 @@ def info():
     m = me()
     t = tier(m['score'])
     tab = [dict(name='我', score=round(m['score'], 1), me=True)] + [dict(name=k, score=round(v, 1)) for k, v in m['bots'].items()]
-    return dict(m, tier=t[1], k=t[2], bases=BASES, table=sorted(tab, key=lambda x: -x['score']), log=m['log'][-50:][::-1])
+    return dict(m, tier=t[1], k=t[2], bases=BASES, tiers=[(max(-1000, a), n) for a, n, _ in TIERS], table=sorted(tab, key=lambda x: -x['score']), log=m['log'][-50:][::-1])
 
 
 def _bot(rows, s, end, style, wish=None):
