@@ -5,6 +5,7 @@ from . import data as D, tdx
 
 ON = not D.OVER
 MK = {'sz': 0, 'sh': 1, 'bj': 2}
+EARLY = 15 * 60 + 35                                    # 创业板、科创板的盘后交易到 15:30，这之前取的当天日线，量还会变
 _st = dict(run=False, p=0.0, n=0, err='', last=0)
 _l = threading.Lock()
 
@@ -100,7 +101,7 @@ def _row(i):
 def _today():
     """最近一个已经收完盘的日子（北京时间）。"""
     n = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
-    return int((n if n.hour * 60 + n.minute >= 960 else n - dt.timedelta(days=1)).strftime('%Y%m%d'))
+    return int((n if n.hour * 60 + n.minute >= 902 else n - dt.timedelta(days=1)).strftime('%Y%m%d'))
 
 
 def ends():
@@ -150,6 +151,8 @@ def quote(i, kind, v, last):
     vol, amt = [float(z) for z in v[35].split('/')[1:3]]
     if not (o and vol and amt):
         return b''
+    if v[30][8:12] < '1500' and len(v[30]) >= 12:         # 收盘价还没出来
+        return None
     if kind in 'AE' and amt / vol > c / m * 10:          # 多数按手给，科创板等按股给：拿成交额除一下就知道
         vol *= 100
     vol, t = int(vol), b'\0\0\1\0' if kind != 'I' else b'\0' * 4
@@ -247,6 +250,62 @@ def _run(fast=False):
             from . import tdxind
             tdxind._c.clear()
         _st['last'] = ends()
+        n = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+        if ends() == int(n.strftime('%Y%m%d')) and _st['n'] and n.hour * 60 + n.minute < EARLY:
+            D.cput('early', ends())
+    except Exception as e:
+        _st['err'] = str(e)
+    finally:
+        _st['run'] = False
+
+
+def early():
+    """哪一天的日线是刚收盘时取的，还要再对一遍；没有是 0。"""
+    d = D.cget('early') or 0
+    return d if d and d == ends() else 0
+
+
+def _fix():
+    """把刚收盘时取的那根日线，用最后的报价再对一遍，不一样就改掉。"""
+    try:
+        d = early()
+        L = [(i, m['kind']) for i, m in D.universe().items() if m['kind'] in 'AEC'] if d else []
+        K, got = dict(L), [0]
+
+        def get(b):
+            w = []
+            for i, v in _qt(b).items():
+                try:
+                    r = quote(i, K[i], v, d) if i in K else None
+                except (ValueError, IndexError, ZeroDivisionError):
+                    r = None
+                got[0] += bool(r)
+                o = _row(i) if r else b''
+                if o[:4] == struct.pack('<I', d) and o[:28] != r[:28]:
+                    w.append((i, r))
+            _st['p'] = min(.99, _st['p'] + 200 / max(1, len(L)))
+            return w
+        with cf.ThreadPoolExecutor(4) as ex:
+            W = [z for w in ex.map(get, [[i for i, _ in L[k:k + 200]] for k in range(0, len(L), 200)]) for z in w]
+            if d and not got[0]:                         # 报价已经翻到下一天：有盘后交易的那些向行情服务器要
+                def ask(i):
+                    r = next((x for x in bars(MK[i[:2]], i[2:], 8) if x[0] == d), None)
+                    r, o = r and pack(i, K[i], r), _row(i)
+                    return (i, r) if r and o[:4] == r[:4] and o[:28] != r[:28] else None
+                W += [z for z in ex.map(ask, [i for i, k in L if k == 'A' and i[:4] in ('sz30', 'sh68')]) if z]
+        if D.OVER:
+            if W:
+                D.more_set(W)
+        else:
+            for i, r in W:
+                with open(_path(i), 'r+b') as f:
+                    f.seek((f.seek(0, 2) // 32 - 1) * 32)
+                    f.write(r)
+        _st['n'] = len(W)
+        D.cput('early', 0)
+        if W:
+            for c in (D._mem, D._ser):
+                c.clear()
     except Exception as e:
         _st['err'] = str(e)
     finally:
@@ -255,6 +314,9 @@ def _run(fast=False):
 
 def go(act=None, fast=False):
     with _l:
+        if act == 'fix' and not _st['run']:
+            _st.update(run=True, p=0.0, n=0, err='')
+            threading.Thread(target=_fix, daemon=True).start()
         if act == 'start' and not _st['run']:
             _st.update(run=True, p=0.0, n=0, err='')
             threading.Thread(target=_run, args=(fast,), daemon=True).start()

@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
     private void begin() {
         retry.setVisibility(View.GONE); text.setText("正在启动"); 
         new Thread(() -> {
-            if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
+            synchronized (Fetch.class) { if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext())); }
             PyObject m = Python.getInstance().getModule("app");
             m.callAttr("start", getApplicationInfo().sourceDir, getFilesDir().getAbsolutePath());
             long t0 = 0; want = false;
@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
 
     private void open() {
         if (web != null || isDestroyed()) return;
+        getSharedPreferences("auto", 0).edit().putBoolean("on", true).apply(); Alarm.next(this);
         if (new File(getExternalFilesDir(null), "debug").exists()) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -131,6 +132,10 @@ public class MainActivity extends Activity {
                 return k != null && k.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
             } catch (Exception e) { return false; }
         }
+        /** 系统会不会为了省电拦住到点下载：1 不会，0 可能会。 */
+        @JavascriptInterface public int free() { return ((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()) ? 1 : 0; }
+        /** 打开本程序的系统设置页，由用户自己允许自启动和后台运行。 */
+        @JavascriptInterface public void settings() { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         /** 系统记下的最近几次退出原因，查闪退用；只显示在检测页，不会发出去。 */
         @JavascriptInterface public String exits() {
             if (Build.VERSION.SDK_INT < 30) return "";

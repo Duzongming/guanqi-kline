@@ -1,0 +1,89 @@
+"""每天自动下载竞价：什么时候该取、存取、9:25 到 9:30 之间用报价的量、休市不存。不联网。"""
+import datetime as dt, os, shutil, sys, tempfile, unittest
+from unittest import mock
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from gq import auc as A, data as D, fetch as F, upd as U
+
+Z = dt.timezone(dt.timedelta(hours=8))
+at = lambda d, h, m, s=0: dt.datetime(2026, 12, d, h, m, s, tzinfo=Z)         # 24 日是周四
+IDS = ['sh600000', 'sz000001', 'sz300001']
+
+
+def q(price, vol, day, pre=10.0):
+    v = [''] * 40
+    v[3], v[4], v[5], v[30], v[35] = str(price), str(pre), str(price), '%d092503' % day, '%s/%s/%s' % (price, vol, price * vol * 100)
+    return v
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.now = at(24, 9, 25, 30); self.day = 20261224; self.end = 20261223; self.calls = []
+        import struct
+        row = struct.pack('<IIIIIfII', 20261223, 1000, 1000, 1000, 1000, 1e6, 50000, 65536)
+        for p in [mock.patch.object(D, 'CACHE', self.d), mock.patch.object(A, 'bj', lambda: self.now), mock.patch.object(U, 'ends', lambda: self.end), mock.patch.object(D, 'universe', lambda: {i: dict(kind='A', name=i) for i in IDS}),
+                  mock.patch.object(U, '_qt', lambda b: {i: q(10.5, 300, self.day) for i in b}), mock.patch.object(U, '_row', lambda i: row), mock.patch.object(A.D, 'book', self.book), mock.patch.object(D, 'auc_final', lambda i, d: (10.6, 40000)),
+                  mock.patch.dict(A.st, run=False, err='', t=0.0), mock.patch.dict(F.st, ok=True, run=False), mock.patch.object(U, 'go', lambda a=None, *z: self.calls.append(a)), mock.patch.object(U, 'early', lambda: 0)]:
+            p.start(); self.addCleanup(p.stop)
+        A._have[0] = None; A._ix.clear(); A._off.clear(); A._day[0] = 0; A._chk[0] = A._seen[0] = 0; D._mem.clear()
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def book(self, i, d):
+        return [(555, 0, 10.2, 100, -20), (560, 0, 10.4, 200, 10), (564, 57, 10.5, 280, 33)]
+
+    def test_want(self):
+        self.assertEqual(A.want(at(24, 9, 25, 0)), 20261223)            # 还没到点，先补上一个交易日
+        self.assertEqual(A.want(at(24, 9, 25, 20)), 20261224)
+        self.assertEqual(A.want(at(24, 20, 0)), 20261224)               # 晚上才打开也补当天
+        self.end = 20261225
+        self.assertEqual(A.want(at(26, 10, 0)), 20261225)               # 周末补周五
+        A._off.add(20261224); self.end = 20261223
+        self.assertEqual(A.want(at(24, 10, 0)), 20261223)               # 今天休市
+
+    def test_live(self):
+        """开盘前取的：量用报价里的，是准的。"""
+        self.assertEqual(A.grab(20261224), 3)
+        self.assertEqual(A.dates(), [20261224]); self.assertEqual(A.want(), 0)
+        r = A.index(20261224)['ix']['sh600000']; self.assertEqual(r[2:], [10.5, 30000, 3300, 10.0, 50000, 1])
+        a, ex = A.get('sh600000', 20261224); self.assertTrue(ex); self.assertEqual(a[0], [0, 10.2, 0, 10000, -2000]); self.assertEqual(a[-1], [10, 10.5, 30000, 30000, 3300])
+
+    def test_late(self):
+        """开盘以后才取的：报价里的量不能当竞价的量，高开的另外补准。"""
+        self.now = at(24, 11, 0)
+        self.assertEqual(A.grab(20261224), 3)
+        self.assertEqual(A.index(20261224)['ix']['sz000001'][2:4] + A.index(20261224)['ix']['sz000001'][7:], [10.6, 40000, 1])
+
+    def test_closed(self):
+        """节假日：报价停在前一天，不存，过了开盘就不再问。"""
+        self.day = 20261223; self.now = at(24, 9, 33)
+        A._run(20261224); self.assertEqual((A.dates(), A.st['err']), ([], '')); self.assertIn(20261224, A._off)
+
+    def test_slow(self):
+        """有报价、明细还没给：不算休市，过一会再取。"""
+        self.now = at(24, 9, 33)
+        with mock.patch.object(A.D, 'book', lambda i, d: []), mock.patch.object(D, 'auc_final', lambda i, d: None):
+            A._run(20261224)
+        self.assertEqual(A.dates(), []); self.assertNotIn(20261224, A._off)
+
+    def test_tick(self):
+        """收盘后补日线；没补到，刚收盘那半小时两分钟看一次。"""
+        with mock.patch.object(A, 'go', lambda d: None), mock.patch.object(U, '_today', lambda: 20261224), mock.patch.dict(U._st, run=False, err=''):
+            A.tick(at(24, 15, 2, 10)); A.tick(at(24, 15, 2, 20)); self.assertEqual(self.calls, ['start'])
+            A._day[0] -= 130; A.tick(at(24, 15, 5)); self.assertEqual(self.calls, ['start', 'start'])
+            self.end = 20261224; A._day[0] -= 1000; A.tick(at(24, 15, 10)); self.assertEqual(len(self.calls), 2)
+
+    def test_weekend(self):
+        """周末查过一次没有新的，就不再反复查。"""
+        with mock.patch.object(A, 'go', lambda d: None), mock.patch.object(U, '_today', lambda: 20261226), mock.patch.dict(U._st, run=False, err=''):
+            for _ in range(4):
+                A.tick(at(26, 16, 0)); A._day[0] -= 1000
+        self.assertEqual(self.calls, ['start'])
+
+    def test_keep(self):
+        with mock.patch.object(A, 'KEEP', 2):
+            for d in (20261221, 20261222, 20261223):
+                A.write(d, {'sh600000': ([1, 2, 3, 4, 5, 1], [[0, 1, 0]])}, False)
+        self.assertEqual(A.dates(), [20261223, 20261222]); self.assertEqual(sorted(os.listdir(self.d)), ['auc_20261222.bin', 'auc_20261223.bin'])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -122,16 +122,21 @@ def skip():
 
 
 def resume():
-    """切回来时看一眼有没有新的交易日，有就补上；十分钟内不重复查。"""
-    global _seen
-    if st['ok'] and time.time() - _seen > 600:
-        _seen = time.time()
-        from gq import upd
-        if upd.ends() < upd._today():
-            upd.go('start')
+    """切回来时看一眼有没有该取的（当天竞价、收盘后的日线），有就在后台补上。"""
+    if st['ok']:
+        from gq import auc
+        auc.tick()
 
 
-_seen = time.time()
+def job(apk, root):
+    """系统闹钟到点叫起来的：把当天的竞价或日线取完再返回。界面没开也能跑。"""
+    start(apk, root)
+    end = time.time() + 300
+    while not st['ok'] and not st['err'] and time.time() < end:
+        time.sleep(.5)
+    if st['ok']:
+        from gq import auc
+        auc.once()
 
 
 def status():

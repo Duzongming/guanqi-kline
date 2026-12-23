@@ -485,6 +485,19 @@ def more_add(L):
             f.write(b)
 
 
+def more_set(L):
+    """改掉另外补的最后一根：[(品种, 32 字节)]，日期要一样。"""
+    with _mlock:
+        m = _mget()
+        for i, r in L:
+            if m.get(i, b'')[-32:-28] == r[:4]:
+                m[i] = m[i][:-32] + r
+        p = _mpath()
+        with open(p + '.tmp', 'wb') as f:
+            f.write(b''.join(i.encode() + b[k:k + 32] for i, b in m.items() for k in range(0, len(b), 32)))
+        os.replace(p + '.tmp', p)
+
+
 def raw_day(i):
     """本机日线文件的原始字节，后面接上另外补的。通达信自己下载过的日子以它的为准。"""
     mk = i[:2]
@@ -988,7 +1001,8 @@ def minute(i, date):
         if not d:
             return []
     else:
-        r = tdx.minutes({'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], i[2:], date)
+        mk = {'sz': 0, 'sh': 1, 'bj': 2}[i[:2]]
+        r = tdx.minutes(mk, i[2:], date) or (tdx.minutes_now(mk, i[2:]) if date == _bj() and dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).hour >= 15 else [])
         d = [[a / dv, v * (10 if m['kind'] == 'C' else 100)] for a, v in r]
         if len(d) != 240 or min(x[0] for x in d) <= 0:
             return []
@@ -998,12 +1012,54 @@ def minute(i, date):
     return d
 
 
+def _bj():
+    return int(dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime('%Y%m%d'))
+
+
+def _auready(date):
+    """这天的竞价出来了没有：过去的都有，当天的要过了 9:25。"""
+    n = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    d = int(n.strftime('%Y%m%d'))
+    return date < d or date == d and n.hour * 60 + n.minute >= 565 and n.weekday() < 5
+
+
+def _auticks(i, date):
+    """9:15 到 9:25 的逐笔。当天的按日期可能还要不到，就用当天专用的那条命令。"""
+    mk = {'sz': 0, 'sh': 1, 'bj': 2}[i[:2]]
+    r = tdx.auction(mk, i[2:], date) or (tdx.auction_now(mk, i[2:]) if date == _bj() else [])
+    return [z for z in r if 555 <= z[0] <= 565 and z[1] > 0]
+
+
+def book(i, date):
+    """竞价撮合明细 [(时刻分钟, 秒, 价, 匹配量(手), 未匹配量(手))]；date 是 0 时给最近一天的。"""
+    return [z for z in tdx.auction_book({'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], i[2:], date) if 555 <= z[0] <= 565 and z[2] > 0]
+
+
+def auc_final(i, date):
+    """A 股 9:25 那笔成交 (价, 量(股))，没有是 None。"""
+    return next(((z[1] / 100, z[2] * 100) for z in reversed(_auticks(i, date)) if z[2] > 0), None)
+
+
+def auc_join(bk, fin):
+    """A 股撮合明细加上 9:25 成交 (价, 量(股)) → auction() 的格式。"""
+    out = [[round(min(10, z[0] - 555 + z[1] / 60), 3), z[2], 0, z[3] * 100, z[4] * 100] for z in bk] if len(bk) > 2 else []
+    if fin:
+        while out and out[-1][0] >= 10:
+            out.pop()
+        out.append([10, fin[0], fin[1]] + ([fin[1], bk[-1][4] * 100] if len(bk) > 2 else []))
+    return out
+
+
 def auction(i, date):
     """集合竞价 [[从 9:15 起第几分钟, 价, 成交量(股), 匹配量, 未匹配量]]：过程中成交量为 0，9:25 那笔有量。
     未匹配量正数在买方、负数在卖方；后两项只有 2025-07-22 以后的才有。没有就返回 []。"""
     m = universe()[i]
-    if m['kind'] in 'FHU' or date >= int(dt.date.today().strftime('%Y%m%d')):
+    if m['kind'] in 'FHU' or not _auready(date):
         return []
+    from . import auc
+    day = auc.get(i, date) if m['kind'] == 'A' else None     # 每天自动下载的整天竞价
+    if day and day[1]:
+        return day[0]
     k = ('ax' if m['kind'] == 'C' else 'aw') + '_%s_%s' % (i, str(date)[:6])
     mo = _mem.get(('m', k))
     if mo is None:
@@ -1013,7 +1069,12 @@ def auction(i, date):
     dv, u = 1000.0 if m['kind'] in 'EC' else 100.0, 1 if m['kind'] == 'I' else 100
     if m['kind'] == 'C':
         dv, u = 1000.0, 10
-    r = [z for z in tdx.auction({'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], i[2:], date) if 555 <= z[0] <= 565 and z[1] > 0]
+    try:
+        r = _auticks(i, date)
+    except OSError:
+        if day:
+            return day[0]
+        raise
     fin = next((z for z in reversed(r) if z[2] > 0), None)
     way = [z for z in r if z[2] == 0]
     cnt, seen, out = {}, {}, []
@@ -1024,7 +1085,7 @@ def auction(i, date):
         seen[z[0]] = s + 1
         out.append([round(min(10, z[0] - 555 + s / cnt[z[0]]), 2), z[1] / dv, 0])
     try:                                                 # 断网就整个算失败，不能把缺明细的存下来
-        bk = [z for z in tdx.auction_book({'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], i[2:], date) if 555 <= z[0] <= 565 and z[2] > 0] if m['kind'] in 'AE' and date >= 20250400 else []
+        bk = book(i, date) if m['kind'] in 'AE' and date >= 20250400 else []
     except struct.error:
         bk = []
     if len(bk) > 2:
@@ -1033,6 +1094,8 @@ def auction(i, date):
         while out and out[-1][0] >= 10:
             out.pop()
         out.append([10, fin[1] / dv, fin[2] * u] + ([fin[2] * u, bk[-1][4] * u] if len(bk) > 2 else []))
+    if date >= _bj() and not fin:                        # 当天的可能还没给全，先不存
+        return day[0] if day else out
     with _mlock:
         mo[str(date)] = out
         cput(k, dict(mo))
@@ -1043,7 +1106,8 @@ def auction_vols(i, dates):
     """{日期: 9:25 开盘竞价成交量(手)}：没有竞价成交是 0，行情服务器没有那天的数据是 None。"""
     if universe()[i]['kind'] not in 'AEC':
         return {}
-    now, mk, out, need = int(dt.date.today().strftime('%Y%m%d')), {'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], {}, []
+    from . import auc
+    mk, out, need = {'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], {}, []
 
     def box(d):
         k = 'av_%s_%s' % (i, str(d)[:4])
@@ -1054,13 +1118,19 @@ def auction_vols(i, dates):
             out[d] = None
             continue
         v = box(d)[1].get(str(d))
-        if v is None and d < now:
+        r = (auc.index(d) or {}).get('ix', {}).get(i) if v is None else None
+        if r and r[7]:
+            v = r[3] // 100
+        if v is None and _auready(d):
             need.append(d)
         out[d] = v
 
     def one(d):
         try:
-            return d, tdx.auction_vol(mk, i[2:], d)
+            v = tdx.auction_vol(mk, i[2:], d)
+            if v is None and d == _bj():
+                v = next((z[2] for z in reversed(_auticks(i, d)) if z[2] > 0), None)
+            return d, v
         except Exception:
             return d, None
     new = {}

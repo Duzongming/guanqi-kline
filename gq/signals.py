@@ -69,6 +69,14 @@ def get(date=None):
     return dict(dates=ds, date=d, rows=[r + [D.industry(r[0])] for r in c['days'][d]], building=_st['run'], p=_st['p'])
 
 
+def ups(d):
+    """d 的前一个交易日涨停的 {品种: 连板数}。还没算过就在后台开始算，先给空。"""
+    get()
+    c = (_mem[1] or {}).get('days', {})
+    p = max((k for k in c if int(k) < d), default=None)
+    return {r[0]: r[11] for r in c[p] if r[11]} if p else {}
+
+
 def of(sid):
     """这只股票近一年出现过的信号 [[日期, 文字]]；还没算过就在后台开始算，这次先给空。"""
     get()

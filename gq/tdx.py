@@ -191,7 +191,10 @@ def _vint(b, p):
 
 def minutes(market, code, date):
     """返回 [(价格整数, 量)]，价格单位由调用方换算。"""
-    b = call(bytes.fromhex('0c01300001010d000d00b40f') + struct.pack('<IB6s', date, market, code.encode()))
+    return _mins(call(bytes.fromhex('0c01300001010d000d00b40f') + struct.pack('<IB6s', date, market, code.encode())))
+
+
+def _mins(b):
     if len(b) < 6:
         return []
     n = struct.unpack('<H', b[:2])[0]
@@ -209,6 +212,25 @@ def minutes(market, code, date):
     return out
 
 
+def minutes_now(market, code):
+    """最近一个交易日的分时，格式同 minutes。"""
+    b = call(bytes.fromhex('0c1b080001010e000e001d05') + struct.pack('<H6sI', market, code.encode(), 0))
+    n, p, L = struct.unpack('<H', b[:2])[0] if len(b) > 11 else 0, 11, []
+    while p < len(b):                                    # 前面是一段报价，个数不固定；最后 n 组才是分时
+        try:
+            v, p = _vint(b, p)
+        except IndexError:
+            break
+        L.append(v)
+    if not n or len(L) < n * 3:
+        return []
+    L, last, out = L[-n * 3:], 0, []
+    for k in range(0, n * 3, 3):
+        last += L[k]
+        out.append((last, L[k + 2]))
+    return out
+
+
 def auction(market, code, date):
     """当天 9:30 之前的逐笔 [(时刻分钟, 价格整数, 量, 类型)]：类型 8 是竞价过程中的虚拟价，最后一笔是 9:25 成交。"""
     st, out = 0, []
@@ -220,6 +242,29 @@ def auction(market, code, date):
             t = struct.unpack('<H', b[p:p + 2])[0]
             d, p = _vint(b, p + 2)
             v, p = _vint(b, p)
+            k, p = _vint(b, p)
+            _, p = _vint(b, p)
+            last += d
+            pg.append((t, last, v, k))
+        out = [z for z in pg if z[0] < 570] + out
+        st += n
+        if n < 1000 or pg[0][0] < 555:
+            break
+    return out
+
+
+def auction_now(market, code):
+    """和 auction 一样，取最近一个交易日的：当天的逐笔在这条命令里，按日期的那条要到晚上才有。"""
+    st, out = 0, []
+    while st < 20000:
+        b = call(bytes.fromhex('0c17080101010e000e00c50f') + struct.pack('<H6sHH', market, code.encode(), st, 1800))
+        n = struct.unpack('<H', b[:2])[0] if len(b) > 2 else 0
+        p, last, pg = 2, 0, []
+        for _ in range(n):
+            t = struct.unpack('<H', b[p:p + 2])[0]
+            d, p = _vint(b, p + 2)
+            v, p = _vint(b, p)
+            _, p = _vint(b, p)
             k, p = _vint(b, p)
             _, p = _vint(b, p)
             last += d

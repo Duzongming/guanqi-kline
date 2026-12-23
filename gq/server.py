@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -88,7 +88,7 @@ def nettest(a):
 
 @api('upd')
 def updd(a):
-    return upd.go(a.get('act'))
+    return dict(upd.go(a.get('act')), auc=dict(_aucst(), last=(auc.dates() or [0])[0]))
 
 
 @api('settings')
@@ -609,6 +609,55 @@ def items(a):
     return dict(rows=out)
 
 
+def _aucst():
+    w = auc.want()
+    return dict(run=auc.st['run'], p=auc.st['p'], err=auc.st['err'], want=auc.st['want'] if auc.st['run'] else w)
+
+
+@api('aucday')
+def aucday(a):
+    """某一天的集合竞价，按分类给；不给日期是最近一天。"""
+    if a.get('act') == 'go':
+        auc.go()
+    ds = auc.dates()
+    d = I(a, 'date') if a.get('date') else 0
+    d = d if d in ds else ds[0] if ds else 0
+    v = auc.index(d) if d else None
+    if not v:
+        return dict(dates=ds, date=d, rows=[], st=_aucst(), t=0, live=False)
+    ups = signals.ups(d)
+    mine = {json.loads(r['data']).get('sid') for r in db.q("select data from items where kind='watch'")}
+    U, G = D.universe(), dict(zt=[], qiang=[], up=[], dn=[], watch=[])
+    for i, (_, _, p, vol, u, ref, pv, ex) in v['ix'].items():
+        if i not in U or not ref or not p:
+            continue
+        g, r = (p / ref - 1) * 100, vol / pv * 100 if pv else None
+        x = [i, U[i]['name'], p, round(g, 2), None if r is None else round(r, 2), round(p * vol), round(u / vol * 100, 1) if vol else None, ex, ups.get(i, 0)]
+        if x[8]:
+            G['zt'].append(x)
+        if g >= 2 and r and r >= 5 and u >= 0:
+            G['qiang'].append(x)
+        if g >= 3:
+            G['up'].append(x)
+        if g <= -3:
+            G['dn'].append(x)
+        if i in mine:
+            G['watch'].append(x)
+    k = a.get('k') if a.get('k') in G else 'zt'
+    L = sorted(G[k], key=dict(zt=lambda x: (-x[8], -x[3]), qiang=lambda x: -x[4], dn=lambda x: x[3]).get(k, lambda x: -x[3]))
+    return dict(dates=ds, date=d, rows=[x + [D.industry(x[0])] for x in L[:200]], more=len(L) if len(L) > 200 else 0, n={k: len(z) for k, z in G.items()}, st=_aucst(), t=v['t'], live=v['live'])
+
+
+@api('aucone')
+def aucone(a):
+    """竞价图要的数据。"""
+    d, i = I(a, 'date'), a['sid']
+    r = (auc.index(d) or {}).get('ix', {}).get(i)
+    if not r:
+        raise Reject('这一天没有它的竞价')
+    return dict(ref=r[5], prev=r[6] or 1, au=D.auction(i, d))
+
+
 @api('hub')
 def hub(a):
     """工具页每个模块上的那行小字。"""
@@ -819,7 +868,7 @@ def main():
     fetch.start()
     if fetch.st['ok']:
         threading.Thread(target=D.universe, daemon=True).start()
-    upd.auto()
+    auc.start()
     _open()
     print('观棋K线已启动：http://127.0.0.1:%d/  （关闭这个窗口就会停止）' % PORT)
     try:
