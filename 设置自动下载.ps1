@@ -3,13 +3,15 @@
 #   取消：powershell -ExecutionPolicy Bypass -File 设置自动下载.ps1 -Remove
 # 周一到周五 9:26 下载当天集合竞价，15:03 下载收盘日线，15:37 再核对创业板、科创板盘后。
 # 当时电脑关着或睡着，开机后会马上补；程序本身开着时任务直接退出，由程序自己下载。
-# 用本机通达信日线时，通达信自己的文件只读不改，它还没下载的日子另存在 data\tdx。
-param([switch]$Remove)
+# 用本机通达信日线时，下载的日线也写回通达信（vipdoc 里的 .day），打开通达信也是最新的；不想写回加 -NoTdx。
+param([switch]$Remove, [switch]$NoTdx)
 $ErrorActionPreference = 'Stop'
 $Name = '观棋K线-自动下载'
 $Dir = $PSScriptRoot
 
+$Flag = Join-Path $Dir 'data\同步到通达信.txt'
 if ($Remove) {
+    Remove-Item $Flag -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $Name -Confirm:$false -ErrorAction SilentlyContinue
     Write-Host "已取消自动下载"
     return
@@ -34,4 +36,6 @@ $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIf
     -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $Name -Action $act -Trigger $trig -Settings $set `
     -Description '观棋K线：交易日 9:26 下载集合竞价，15:03、15:37 下载收盘行情' -Force | Out-Null
-Write-Host "已设置：周一到周五 9:26、15:03、15:37 自动下载。日志在 data\自动下载日志.txt"
+if ($NoTdx) { Remove-Item $Flag -ErrorAction SilentlyContinue }
+else { New-Item -ItemType Directory -Force (Split-Path $Flag) | Out-Null; Set-Content $Flag '有这个文件，下载的日线会写回本机通达信。删掉就不写。' -Encoding UTF8 }
+Write-Host "已设置：周一到周五 9:26、15:03、15:37 自动下载。日志在 data\自动下载日志.txt$(if (-not $NoTdx) { '；日线同时写回本机通达信' })"

@@ -873,6 +873,9 @@ def job(limit=900):
         print('行情还没准备好：', fetch.st.get('err') or fetch.st.get('t'))
         return 1
     auc.once(limit)
+    from . import tdxsync
+    if tdxsync.need():
+        tdxsync.run()
     print('竞价到', (auc.dates() or ['-'])[0], '日线到', upd.ends(), auc.st['err'] or upd._st['err'] or '')
     return 0
 

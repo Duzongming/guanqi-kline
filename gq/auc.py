@@ -248,6 +248,9 @@ def tick(n=None):
         go(want(n))
     if upd._st['run']:
         return
+    from . import tdxsync
+    if tdxsync.need():                                   # 补完的日线写回本机通达信（打开了这个选项才写）
+        tdxsync.run()
     late = wd and CLOSE <= s < CLOSE + 1800              # 刚收盘这阵子服务器可能还没给，要多看几次；别的时候查过一次没有新的就不再查
     if _day[0] and not upd._st['err'] and not late:
         _chk[0] = _seen[0]
