@@ -1,7 +1,7 @@
 """更新自己取的日线：向行情服务器要最近几天的，接到日线文件后面。用本机通达信的日线时不用它，通达信目录始终只读。"""
 import os, struct, threading, time, datetime as dt
 import concurrent.futures as cf
-from . import data as D, net, tdx
+from . import data as D, tdx
 
 ON = bool(os.environ.get('GQ_APP')) or D.TDX == D.OWN
 MK = {'sz': 0, 'sh': 1, 'bj': 2}
@@ -9,60 +9,13 @@ _st = dict(run=False, p=0.0, n=0, err='', last=0)
 _l = threading.Lock()
 
 
-_sk = threading.local()
-_order = [0, tdx.SERVERS]
-
-
-def _ping(a):
-    try:
-        t = time.time()
-        s = net.connect(a, 3)
-        try:
-            s.settimeout(3)
-            tdx._raw(s, tdx._SETUP[0])
-            tdx._raw(s, _req(1, '999999', 800, 0))
-        finally:
-            s.close()
-        return time.time() - t, a
-    except Exception:
-        return 99, a
-
-
-def servers():
-    """各台快慢能差二十倍：测一遍，留下快的（至少两台），10 分钟内不再测。"""
-    with _l:
-        if time.time() - _order[0] > 600:
-            r = sorted(cf.ThreadPoolExecutor(8).map(_ping, tdx.SERVERS))
-            _order[:] = [time.time(), [a for k, (t, a) in enumerate(r) if k < 2 or t < r[0][0] * 4][:4]]
-        return _order[1]
-
-
 def _req(market, code, count, start):
     return struct.pack('<HIHHHH6sHHHHIIH', 0x10c, 0x01016408, 0x1c, 0x1c, 0x52d, market, code.encode(), 9, 1, start, count, 0, 0, 0)
 
 
-def _call(pkt):
-    """单独的连接：只发第一个握手包，服务器才按旧格式给日线。"""
-    err, L = None, servers()
-    for k in range(4):
-        try:
-            if getattr(_sk, 's', None) is None:
-                a = L[(threading.get_ident() // 64 + k) % len(L)]
-                _sk.s = net.connect(a, 4)
-                _sk.s.settimeout(6)
-                tdx._raw(_sk.s, tdx._SETUP[0])
-            return tdx._raw(_sk.s, pkt)
-        except Exception as e:
-            err = e
-            if getattr(_sk, 's', None) is not None:
-                _sk.s.close()
-            _sk.s = None
-    raise IOError('行情服务器没有响应：%s' % err)
-
-
 def bars(market, code, count, index=False, start=0):
     """从最新往回数第 start 根起的 count 根日线 [(日期, 开, 高, 低, 收, 额, 量, 尾4字节)]，价格是整数，单位和 .day 文件一致。"""
-    b = _call(_req(market, code, count, start))
+    b = tdx.call(_req(market, code, count, start), 1)
     n, p, pre, out = struct.unpack('<H', b[:2])[0], 2, 0, []
     for _ in range(n):
         d = struct.unpack('<I', b[p:p + 4])[0]
@@ -115,7 +68,7 @@ def one(i, kind, now, last):
             return 0
         g = (dt.date(now // 10000, now // 100 % 100, now % 100) - dt.date(d // 10000, d // 100 % 100, d % 100)).days
         r = bars(MK[i[:2]], '999999' if i == 'sh000001' else i[2:], min(800, g * 5 // 7 + 4), kind in 'IZ')
-        new = [x for x in r if d < x[0] <= last and x[4] > 0 and x[6] > 0]
+        new = [x for x in r if d < x[0] <= last and x[4] > 0 and x[6] >= 1]
         if new and r[0][0] > d and len(r) >= 800:        # 隔得太久，中间接不上
             return 0
         f.seek(n * 32)
@@ -138,37 +91,149 @@ def ends():
         return 0
 
 
-def _run():
+def _qt(ids):
+    """网页批量报价 → {id: 字段}。"""
+    t = D.http('https://qt.gtimg.cn/q=' + ','.join(ids), tries=2).decode('gbk', 'ignore')
+    out = {}
+    for x in t.split(';'):
+        a, _, v = x.strip().partition('=')
+        out[a[2:]] = v.strip('"').split('~')
+    return out
+
+
+def _days(now):
+    """最近两个收完盘的交易日 (前一天, 最后一天)。行情服务器连不上，就拿报价里的昨收和手上最后一天对。"""
+    try:
+        d = [x[0] for x in bars(1, '999999', 5, True) if x[0] <= now]
+        return d[-2], d[-1]
+    except OSError:
+        v, e = _qt(['sh000001']).get('sh000001') or [], ends()
+        if len(v) < 40:
+            raise
+        q = int(v[30][:8])
+        with open(_path('sh000001'), 'rb') as f:
+            f.seek(-32, 2)
+            c = struct.unpack('<IIIII', f.read(20))[4]
+        if q <= e or q > now and abs(float(v[4]) * 100 - c) < 2:
+            return 0, e                                  # 已经是最新
+        if q > now or abs(float(v[4]) * 100 - c) >= 2:   # 差了不止一天，报价补不了
+            raise
+        return e, q
+
+
+def _tail(i):
+    """日线文件最后一根的日期，没有是 0。"""
+    try:
+        with open(_path(i), 'rb') as f:
+            f.seek(-32, 2)
+            return struct.unpack('<I', f.read(4))[0]
+    except OSError:
+        return 0
+
+
+def quote(i, kind, v, last):
+    """网页报价的一行 → 那天的日线（.day 的 32 字节）；停牌是空的，不是那天的报价是 None。"""
+    if len(v) < 40 or v[30][:8] != str(last):
+        return None
+    m = {'E': 1000, 'C': 10000}.get(kind, 100)
+    o, h, l, c = [round(float(v[z]) * m) for z in (5, 33, 34, 3)]
+    vol, amt = [float(z) for z in v[35].split('/')[1:3]]
+    if not (o and vol and amt):
+        return b''
+    if kind in 'AE' and amt / vol > c / m * 10:          # 多数按手给，科创板等按股给：拿成交额除一下就知道
+        vol *= 100
+    vol, t = int(vol), b'\0\0\1\0' if kind != 'I' else b'\0' * 4
+    if vol > 4294967295:
+        vol, t = vol // 100, struct.pack('<HH', vol % 100, 0xc364)
+    return struct.pack('<IIIIIfI', last, o, h, l, c, amt, vol) + t
+
+
+def _quick(L, prev, last):
+    """只差一天时，用批量报价一次补 200 只，全市场约 10 秒。返回没补上、要一只只补的。"""
+    now = [z for z in L if _tail(z[0]) == prev]
+    done, B, K = {i for i, _ in L if _tail(i) >= last}, [now[k:k + 200] for k in range(0, len(now), 200)], dict(now)
+
+    def get(b):
+        try:
+            q = _qt([i for i, _ in b])
+        except D.DataError:
+            return
+        for i, v in q.items():
+            try:
+                r = quote(i, K[i], v, last) if i in K else None
+            except (ValueError, IndexError, ZeroDivisionError):
+                r = None
+            if r is not None:
+                if r:
+                    with open(_path(i), 'ab') as f:
+                        f.write(r)
+                    _st['n'] += 1
+                done.add(i)
+        _st['p'] = min(.9, _st['p'] + .9 / len(B))
+    with cf.ThreadPoolExecutor(4) as ex:
+        list(ex.map(get, B))
+    return [z for z in L if z[0] not in done]
+
+
+def _each(L, now, last, fast):
+    """一只只补。返回没取到的个数。"""
+    bad, done, p0 = 0, [0], _st['p']
+
+    def f(z):
+        try:
+            return one(z[0], z[1], now, last)
+        except OSError:
+            return -1
+        finally:
+            done[0] += 1
+            _st['p'] = p0 + (1 - p0) * done[0] / len(L)
+    with cf.ThreadPoolExecutor(12 if fast else 5) as ex:  # 正在用的时候少开几个，别让看分时的排在几千只后面
+        for k in ex.map(f, L):
+            bad += k < 0
+            _st['n'] += k > 0
+            if bad > 300:                                # 网断了，不用一只只试到底
+                ex.shutdown(wait=False, cancel_futures=True)
+                break
+    return bad
+
+
+def _run(fast=False):
     try:
         now = _today()
-        r = bars(1, '999999', 3, True)
-        last = max(x[0] for x in r if x[0] <= now)       # 上证指数最近收完盘的交易日
-        L = [(i, m['kind']) for i, m in D.universe().items() if m['kind'] in 'AIEC' and i != 'sh000001']
-        L += [('sh' + f[2:8], 'Z') for f in os.listdir(os.path.join(D.TDX, 'vipdoc', 'sh', 'lday')) if f.startswith('sh881')]
+        prev, last = _days(now)
         if ends() < last:
-            bad, done = 0, [0]
-
-            def go(z):
-                try:
-                    return one(z[0], z[1], now, last)
-                except OSError:
-                    return -1
-                finally:
-                    done[0] += 1
-                    _st['p'] = done[0] / len(L)
-            for k in D._pool.map(go, L):
-                bad += k < 0
-                _st['n'] += k > 0
-            if bad > len(L) // 20:
-                raise IOError('有 %d 个品种没取到，请换个网络再点一次' % bad)
-            one('sh000001', 'I', now, last)              # 上证最后写：中途断了，下次还会接着补
+            sh = 'sh000001'
+            from . import fetch
+            L = []                                       # 按文件来：刚上市、还进不了列表的也要接着补
+            for m in MK:
+                p = os.path.join(D.TDX, 'vipdoc', m, 'lday')
+                for f in os.listdir(p) if os.path.isdir(p) else []:
+                    i = f[:8]
+                    k = 'Z' if i.startswith('sh881') else fetch.kind(i)
+                    if k and i != sh and f == i + '.day':
+                        L.append((i, k))
+            S, X = [z for z in L if z[1] in 'AEC'], [z for z in L if z[1] in 'IZ']      # 指数要涨跌家数，报价里没有
+            if ends() == prev:
+                S = _quick(S, prev, last)
+            down, bad = False, 0
+            try:
+                bars(1, '999999', 1, True)
+            except OSError:
+                down = True
+            if down:                                     # 行情服务器全不通：股票靠报价补上了，指数也先用报价，行业指数以后再补
+                I = [z for z in X if z[1] == 'I'] + [(sh, 'I')]
+                if len(S) > 500 or [z for z in _quick(I, prev, last) if z[0] == sh]:
+                    raise IOError('连不上行情服务器，请在设置里点「检测网络」看看')
+            else:
+                bad = _each(X + S, now, last, fast)
+                if bad > len(L) // 20:
+                    raise IOError('有 %d 个品种没取到，请换个网络再点一次' % bad)
+                one(sh, 'I', now, last)                  # 上证最后写：中途断了，下次还会接着补
             for c in (D._mem, D._ser):
                 c.clear()
-            D._cal = None
+            D._cal = D._uni = None
             from . import tdxind
             tdxind._c.clear()
-        from . import fetch
-        fetch.relist()
         _st['last'] = ends()
     except Exception as e:
         _st['err'] = str(e)
@@ -176,9 +241,9 @@ def _run():
         _st['run'] = False
 
 
-def go(act=None):
+def go(act=None, fast=False):
     with _l:
         if act == 'start' and ON and not _st['run']:
             _st.update(run=True, p=0.0, n=0, err='')
-            threading.Thread(target=_run, daemon=True).start()
+            threading.Thread(target=_run, args=(fast,), daemon=True).start()
     return dict(_st, on=ON, last=ends() if ON else 0)

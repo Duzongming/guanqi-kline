@@ -1,14 +1,17 @@
 """通达信行情协议：历史分时、除权与股本变动。只用标准库。"""
-import socket, struct, zlib, threading, time
+import queue, random, socket, struct, threading, time, zlib
 from . import net
-SERVERS = [('110.41.147.114', 7709), ('180.153.18.170', 7709), ('124.71.187.122', 7709), ('115.238.56.198', 7709),
-           ('115.238.90.165', 7709), ('218.75.126.9', 7709), ('60.191.117.167', 7709)]
+# 各家宽带都有，还有走 80 端口的：手机换了网络，总有几台能通。2026-12-23 逐台测过，都有完整的日线、分时和竞价。
+SERVERS = [(a, 7709) for a in (
+    '45.116.35.251 139.9.90.169 109.244.73.85 139.9.43.104 139.9.43.31 139.9.50.246 109.244.73.82 117.149.2.70 103.251.85.200 103.251.85.201 103.221.142.65 '
+    '114.141.177.44 120.199.2.122 182.118.8.4 183.201.231.84 27.151.2.37 103.221.142.72 103.221.142.67 123.125.108.103 103.221.142.66 103.221.142.70 117.34.114.15 '
+    '60.12.136.250 120.199.2.123 117.149.2.68 111.15.15.43 103.221.142.68 103.221.142.71 117.34.114.16 180.153.18.170 42.177.92.37 115.238.56.198 115.238.90.165 '
+    '117.34.114.13 117.34.114.14 117.34.114.17 117.34.114.20 202.108.254.67 221.0.195.48 210.21.65.136 117.34.114.18 60.191.117.167 218.75.126.9 183.131.224.21 '
+    '121.33.228.164 183.131.224.27 219.146.254.27').split()]
+P80 = [(a, 80) for a in ('202.108.253.139', '180.153.18.172', '202.108.253.158')]
 _SETUP = [bytes.fromhex(x) for x in ('0c0218930001030003000d0001', '0c0218940001030003000d0002',
           '0c031899000120002000db0fd5d0c9ccd6a4a8af0000008fc22540130000d500c9ccbdf0d7ea00000002')]
-NOAU = {'110.41.147.114', '124.71.187.122'}               # 这两台没有历史竞价过程，排在后面备用
-_local = threading.local()
-_bad = {}
-_down = [0]                                              # 上次全部连不上的时间，15 秒内不再逐台试
+_PROBE = bytes.fromhex('0c01086401011c001c002d050100') + b'000001' + bytes.fromhex('09000100000002000000000000000000')+ b'\0\0'
 
 
 class Down(IOError):
@@ -33,47 +36,145 @@ def _raw(s, pkt):
     return zlib.decompress(b) if z != u else b
 
 
-def _connect():
-    now = time.time()
-    if _down[0] > now - 15:
-        raise Down('通达信服务器暂时都连不上')
-    order = sorted(SERVERS, key=lambda a: (_bad.get(a, 0) > now - 120, a[0] in NOAU, hash((a, threading.get_ident()))))
-    err = None
-    for a in order:
-        try:
-            s = net.connect(a, 3)
-            s.settimeout(6)
-            s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            for p in _SETUP:
-                _raw(s, p)
-            _local.addr = a
-            return s
-        except Exception as e:
-            _bad[a] = now
-            err = e
-    _down[0] = time.time()
-    raise Down('通达信服务器都连不上: %r' % err)
+# ---------- 连接 ----------
+# 连接用完放回来给下一次用。每次都新开，短时间开得太多，服务器会直接断开。
+WAIT = 10                                                # 一次请求最多等这么多秒，不能让训练台一直卡着
+_pl, _race_l, _slots = threading.Lock(), threading.Lock(), threading.BoundedSemaphore(12)
+_idle = {}                                               # 握手次数 → [(连接, 服务器, 放回来的时间)]
+_good, _down, _n = [], [0.0], [0]
 
 
-def call(pkt):
-    for k in range(3):
-        try:
-            s = getattr(_local, 'sock', None)
-            if s is None:
-                s = _local.sock = _connect()
-            return _raw(s, pkt)
-        except Down:
-            raise
-        except Exception as e:
+def _open(a, hs, wait=4):
+    s = net.connect(a, wait)
+    try:
+        s.settimeout(5)
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        for p in _SETUP[:hs]:
+            _raw(s, p)
+        return s
+    except BaseException:
+        s.close()
+        raise
+
+
+def ping(a, wait=3):
+    """连上并真的取两根日线，返回用了几秒；不通就抛错。"""
+    t = time.time()
+    s = _open(a, 1, wait)
+    try:
+        s.settimeout(wait)
+        if len(_raw(s, _PROBE)) < 20:
+            raise IOError('没有给数据')
+    finally:
+        s.close()
+    return time.time() - t
+
+
+def _race():
+    """一次试 12 台，够 4 台能用就停，按快慢排。全都不通，20 秒内不再试。"""
+    if _down[0] > time.time() - 20:
+        raise Down('连不上行情服务器，请检查网络')
+    L = SERVERS[:]
+    random.shuffle(L)
+    L[8:8] = P80[:2]                                     # 7709 端口被挡的网络，第一批里就有别的端口
+    L += P80[2:]
+    ok = []
+    for k in range(0, len(L), 12):
+        q, B = queue.Queue(), L[k:k + 12]
+
+        def go(a):
             try:
-                _local.sock.close()
+                q.put((ping(a), a))
             except Exception:
-                pass
-            _local.sock = None
-            if getattr(_local, 'addr', None):
-                _bad[_local.addr] = time.time()
-            err = e
-    raise IOError(str(err))
+                q.put(None)
+        for a in B:
+            threading.Thread(target=go, args=(a,), daemon=True).start()
+        end = time.time() + 4
+        for _ in B:
+            try:
+                r = q.get(timeout=max(.01, end - time.time()))
+            except queue.Empty:
+                break
+            if r:
+                ok.append(r)
+                if len(ok) >= 4:
+                    break
+        if ok:
+            break
+    if not ok:
+        _down[0] = time.time()
+        raise Down('连不上行情服务器，请检查网络')
+    return [a for _, a in sorted(ok)]
+
+
+def servers():
+    with _race_l:
+        if not _good:
+            _good[:] = _race()
+        return _good[:]
+
+
+def reset():
+    """网络换过了：下次重新挑服务器。"""
+    _down[0] = 0.0
+    with _pl:
+        _good.clear()
+
+
+def _drop(a):
+    """这台不行了：不再用它，它的空闲连接也扔掉。"""
+    with _pl:
+        if a in _good:
+            _good.remove(a)
+        for L in _idle.values():
+            for z in [z for z in L if z[1] == a]:
+                L.remove(z)
+                z[0].close()
+
+
+def call(pkt, hs=3):
+    """hs 是握手次数：日线要只握一次手，服务器才按旧格式给。"""
+    end, err = time.time() + WAIT, None
+    if not _slots.acquire(timeout=WAIT):
+        raise IOError('行情服务器太忙')
+    try:
+        for k in range(4):
+            if k and time.time() > end:
+                break
+            s = a = None
+            with _pl:
+                L = _idle.setdefault(hs, [])
+                while L and not s:
+                    s, a, t = L.pop()
+                    if time.time() - t > 20:             # 放久了，对方多半已经断开
+                        s.close()
+                        s = None
+            old = s is not None
+            try:
+                if not s:
+                    G = servers()
+                    _n[0] += 1
+                    a = G[_n[0] % min(len(G), 3)]
+                    s = _open(a, hs)
+                r = _raw(s, pkt)
+                with _pl:
+                    if len(_idle[hs]) < 8:
+                        _idle[hs].append((s, a, time.time()))
+                        s = None
+                if s:
+                    s.close()
+                return r
+            except Down:
+                raise
+            except Exception as e:
+                err = e
+                if s:
+                    s.close()
+                if not old:                              # 旧连接断了很正常，换新的再试；新连接也不行才算这台有问题
+                    _drop(a)
+    finally:
+        _slots.release()
+    raise IOError('行情服务器没有响应：%s' % err)
 
 
 def _vint(b, p):
@@ -175,10 +276,6 @@ def auction_book(market, code, date):
     return [(t, s, round(p, 4), m, u) for t, p, m, u, _, s in r]
 
 
-def full_auction():
-    return getattr(_local, 'addr', ('',))[0] not in NOAU
-
-
 def _vol(i):
     e = i >> 24
     h, m, l = (i >> 16) & 0xff, (i >> 8) & 0xff, i & 0xff
@@ -219,6 +316,7 @@ def xdxr(market, code):
 
 
 # ---------- 扩展行情（期货加权合约） ----------
+_local = threading.local()
 EXT = [('116.205.143.214', 7727)]
 _XSET = bytes.fromhex('0101486500015200520054241f32c6e5d53dfb411f32c6e5d53dfb411f32c6e5d53dfb411f32c6e5d53dfb411f32c6e5d53dfb411f32c6e5d53dfb411f32c6e5d53dfb411f32c6e5d53dfb41cce16dffd5ba3fb8cbc57a054f7748ea')
 _xbad = [0.0]

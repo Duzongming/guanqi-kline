@@ -5,12 +5,12 @@ from gq import data as D
 
 
 class T(unittest.TestCase):
-    def go(self, book, full=True):
+    def go(self, book):
         D._mem.clear()
         U = {'sz000001': dict(kind='A')}
         with mock.patch.object(D, 'universe', lambda: U), mock.patch.object(D, 'cget', lambda *a: None), mock.patch.object(D, 'cput') as put, \
              mock.patch.object(D.tdx, 'auction', lambda *a: [(555, 1000, 0, 8), (565, 1010, 30, 2)]), \
-             mock.patch.object(D.tdx, 'auction_book', lambda *a: book), mock.patch.object(D.tdx, 'full_auction', lambda: full):
+             mock.patch.object(D.tdx, 'auction_book', side_effect=[book]):
             return D.auction('sz000001', 20251210), put.called
 
     def test_book(self):
@@ -21,8 +21,10 @@ class T(unittest.TestCase):
     def test_none(self):
         self.assertEqual(self.go([])[0], [[0, 10.0, 0], [10, 10.1, 3000]])
 
-    def test_backup_server_not_cached(self):
-        self.assertFalse(self.go([], False)[1])
+    def test_net_down_not_cached(self):
+        """明细没取到就报错，不能把缺明细的存成最终结果。"""
+        with self.assertRaises(OSError):
+            self.go(OSError('断网'))
 
     def test_vols(self):
         D._mem.clear()

@@ -17,7 +17,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String URL = "http://127.0.0.1:8720/";
-    private FrameLayout root; private LinearLayout load; private TextView text; private ProgressBar bar; private Button retry;
+    private FrameLayout root; private LinearLayout load; private TextView text; private ProgressBar bar; private Button retry, skip; private boolean want;
     private WebView web; private View full; private WebChromeClient.CustomViewCallback fullCb; private ValueCallback<Uri[]> pick;
     private final Handler h = new Handler(Looper.getMainLooper());
 
@@ -29,7 +29,9 @@ public class MainActivity extends Activity {
         text = new TextView(this); text.setTextSize(15); text.setTextColor(0xFF5A6478); text.setGravity(Gravity.CENTER); text.setPadding(0, 40, 0, 30);
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); bar.setMax(1000);
         retry = new Button(this); retry.setText("重试"); retry.setVisibility(View.GONE); retry.setOnClickListener(v -> begin());
-        load.addView(t); load.addView(text); load.addView(bar, new LinearLayout.LayoutParams(-1, -2)); load.addView(retry, new LinearLayout.LayoutParams(-2, -2));
+        skip = new Button(this); skip.setText("先进去，后台更新"); skip.setVisibility(View.GONE);
+        skip.setOnClickListener(v -> { skip.setVisibility(View.GONE); want = true; });
+        load.addView(t); load.addView(text); load.addView(bar, new LinearLayout.LayoutParams(-1, -2)); load.addView(retry, new LinearLayout.LayoutParams(-2, -2)); load.addView(skip, new LinearLayout.LayoutParams(-2, -2));
         root.addView(load, new FrameLayout.LayoutParams(-1, -1));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);   // 第一次取行情要几分钟，别熄屏断网
         begin();
@@ -41,14 +43,18 @@ public class MainActivity extends Activity {
             if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
             PyObject m = Python.getInstance().getModule("app");
             m.callAttr("start", getApplicationInfo().sourceDir, getFilesDir().getAbsolutePath());
+            long t0 = 0; want = false;
             while (!isDestroyed()) {
                 try {
+                    if (want) { want = false; m.callAttr("skip"); }
                     JSONObject s = new JSONObject(m.callAttr("status").toString());
                     String e = s.optString("err");
                     if (!e.isEmpty()) { h.post(() -> { text.setText("启动没成功：" + e); retry.setVisibility(View.VISIBLE); }); return; }
                     if (s.optInt("ok") == 1) { h.post(this::open); return; }
                     double p = s.optDouble("p"); String t = s.optString("t");
-                    h.post(() -> { text.setText(p > 0 && p < 1 ? t + " " + Math.round(p * 100) + "%\n第一次要下载约 150 MB，请连 Wi-Fi，不要退出" : t); bar.setProgress((int) (p * 1000)); });
+                    boolean can = s.optInt("can") == 1; if (can && t0 == 0) t0 = System.currentTimeMillis();
+                    boolean show = can && s.optInt("skip") == 0 && System.currentTimeMillis() - t0 > 6000;
+                    h.post(() -> { skip.setVisibility(show ? View.VISIBLE : View.GONE); text.setText(p > 0 && p < 1 ? t + " " + Math.round(p * 100) + "%" + (can ? "" : "\n第一次要下载约 150 MB，请连 Wi-Fi，不要退出") : t); bar.setProgress((int) (p * 1000)); });
                     Thread.sleep(200);
                 } catch (Exception x) { return; }
             }
@@ -88,6 +94,11 @@ public class MainActivity extends Activity {
         web.loadUrl(URL);
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (web != null) new Thread(() -> { try { Python.getInstance().getModule("app").callAttr("resume"); } catch (Exception ignored) { } }).start();
+    }
+
     private void bars(boolean on) {
         getWindow().getDecorView().setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
@@ -112,6 +123,26 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() { if (web != null) { root.removeView(web); web.destroy(); web = null; } super.onDestroy(); }
 
     class Bridge {
+        /** 现在的网络是不是经过 VPN。 */
+        @JavascriptInterface public boolean vpn() {
+            try {
+                android.net.ConnectivityManager c = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                android.net.NetworkCapabilities k = c.getNetworkCapabilities(c.getActiveNetwork());
+                return k != null && k.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+            } catch (Exception e) { return false; }
+        }
+        /** 系统记下的最近几次退出原因，查闪退用；只显示在检测页，不会发出去。 */
+        @JavascriptInterface public String exits() {
+            if (Build.VERSION.SDK_INT < 30) return "";
+            StringBuilder s = new StringBuilder();
+            for (android.app.ApplicationExitInfo i : ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getHistoricalProcessExitReasons(null, 0, 6)) {
+                int r = i.getReason();
+                s.append(new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(new java.util.Date(i.getTimestamp()))).append("  ")
+                    .append(r == 3 ? "内存不够，被系统关掉" : r == 4 || r == 5 ? "程序崩溃" : r == 6 ? "长时间没反应" : r == 2 ? "被系统终止（信号 " + i.getStatus() + "）" : r == 10 || r == 11 ? "手动关闭" : "其他（" + r + "）")
+                    .append("  占用 ").append(i.getRss() / 1024).append(" MB\n");
+            }
+            return s.toString();
+        }
         /** 导出的文件存到手机「下载」目录，返回给页面显示的提示。 */
         @JavascriptInterface public String save(String name, String b64) {
             try {

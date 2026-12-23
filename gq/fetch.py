@@ -2,7 +2,7 @@
 装了通达信就不用它。中途断了，下次打开接着取。"""
 import io, json, os, struct, threading, time, zipfile
 import concurrent.futures as cf
-from . import data as D, net, tdx, upd
+from . import data as D, tdx, upd
 
 PAGES = 2                                                # 每只取最近 2 页，约 1600 根；更早的看到时再联网补
 HQ = os.path.join('T0002', 'hq_cache')
@@ -48,30 +48,9 @@ def phase():
 
 
 # ---------- 配置文件 ----------
-_sk = threading.local()
-
-
-def _call(pkt):
-    err, L = None, upd.servers()
-    for k in range(4):
-        try:
-            if getattr(_sk, 's', None) is None:
-                _sk.s = net.connect(L[(threading.get_ident() // 64 + k) % len(L)], 4)
-                _sk.s.settimeout(5)
-                for p in tdx._SETUP:
-                    tdx._raw(_sk.s, p)
-            return tdx._raw(_sk.s, pkt)
-        except Exception as e:
-            err = e
-            if getattr(_sk, 's', None) is not None:
-                _sk.s.close()
-            _sk.s = None
-    raise IOError('行情服务器没有响应：%s' % err)
-
-
 def _part(name, off):
     q = struct.pack('<H2I100s', 0x6b9, off, 30000, name.encode())
-    b = _call(bytes.fromhex('0c1234000000') + struct.pack('<HH', len(q), len(q)) + q)
+    b = tdx.call(bytes.fromhex('0c1234000000') + struct.pack('<HH', len(q), len(q)) + q)
     return b[4:4 + struct.unpack('<I', b[:4])[0]]
 
 
@@ -166,7 +145,7 @@ def kind(i):
 def _list(m):
     out, k = {}, 0
     while k < 60000:
-        b = _call(bytes.fromhex('0c0118640101060006005004') + struct.pack('<HH', m, k))
+        b = tdx.call(bytes.fromhex('0c0118640101060006005004') + struct.pack('<HH', m, k))
         n = struct.unpack('<H', b[:2])[0]
         for x in range(2, 2 + n * 29, 29):
             out[b[x:x + 6].decode('ascii', 'ignore')] = b[x + 8:x + 16].split(b'\0')[0].decode('gbk', 'ignore').strip()
@@ -227,7 +206,7 @@ def day(i, k, last):
         L = r + L
         if len(r) < 800:
             break
-    return b''.join(upd.pack(i, k, x) for x in L if x[0] <= last and x[4] > 0 and x[6] > 0)
+    return b''.join(upd.pack(i, k, x) for x in L if x[0] <= last and x[4] > 0 and x[6] >= 1)
 
 
 def _days(ex, ids, last, a, b):
@@ -282,35 +261,53 @@ def _run():
                 _clear()
                 _state(phase=1, listed=time.time())
             st['ok'] = True
-            if _days(ex, [(i, k) for i, k in ids.items() if k in 'EC'], last, 0, 1) < 50:
+            if s.get('phase') == 0:
+                _table()
+            st['bg'] = 0
+            rest = [(i, k) for i, k in ids.items() if k in 'EC']
+        with cf.ThreadPoolExecutor(5) as ex:             # 已经能用了，剩下的慢慢取，不抢看分时的连接
+            if _days(ex, rest, last, 0, 1) < 50:
                 _state(phase=2)
-            _clear()
+        _clear()
     except Exception as e:
         print('取行情没有成功：', repr(e))
         st['err'] = str(e) or repr(e)
     finally:
         st['run'] = False
+        st['bg'] = 0
     if st['ok']:
         after()
 
 
-def after():
-    """能用以后在后台做：补最新日线，算好短线训练的候选表（要扫全市场，先算好免得用时等）。"""
+def _table():
+    """短线训练的候选表要扫一遍全市场，先算好，免得进去以后边用边等。"""
     from . import spots
-    upd.go('start')
-    while upd._st['run']:
-        time.sleep(1)
     try:
         spots.table()
+        while spots._st['run']:
+            time.sleep(.2)
     except Exception as e:
         print('候选表没有算好：', repr(e))
+
+
+def after():
+    """能用以后在后台做：补最新日线，算好候选表，每周补一次新股。启动页会等前两样，所以全速。"""
+    upd.go('start', True)
+    while upd._st['run']:
+        time.sleep(.2)
+    _table()
+    st['bg'] = 0
+    try:
+        relist()
+    except Exception as e:
+        print('新股没有补上：', repr(e))
 
 
 def relist():
     """每周补一次新上市的品种。"""
     if time.time() - _state().get('listed', 0) < 7 * 86400:
         return
-    with cf.ThreadPoolExecutor(8) as ex:
+    with cf.ThreadPoolExecutor(4) as ex:
         configs(ex)
         _days(ex, list(lists(ex).items()), upd.ends(), 0, 1)
     _state(listed=time.time())
@@ -326,7 +323,7 @@ def start():
         if st['run']:
             return
         n = phase()
-        st.update(ok=n > 0, err='', p=0.0, run=n < 2)
+        st.update(bg=1, ok=n > 0, err='', p=0.0, run=n < 2)
         threading.Thread(target=_run if n < 2 else after, daemon=True).start()
 
 

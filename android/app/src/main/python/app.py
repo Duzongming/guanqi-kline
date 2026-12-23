@@ -78,7 +78,17 @@ def _go(apk, root):
             if fetch.st['err']:
                 raise IOError(fetch.st['err'])
             time.sleep(.3)
-        st['t'] = '正在启动'
+        # 先把行情更新到最新再进去；网络不好可以点「先进去」
+        from gq import upd, spots, data
+        while fetch.st.get('bg') and not st.get('skip'):
+            if upd._st['run']:
+                p = upd._st['p']
+                st.update(t='正在更新行情' if p else '正在检查行情更新', p=p, can=1)
+            elif not fetch.st['run'] or fetch.st['ok']:
+                st.update(t='正在整理候选股票', p=spots._st.get('p', 0), can=1)
+            time.sleep(.2)
+        data.EASE = True
+        st.update(t='更新没有成功，先用已有的行情' if upd._st['err'] else '正在启动', p=0, can=0)
         t = threading.Thread(target=server.main, daemon=True)
         t.start()
         import socket
@@ -105,6 +115,23 @@ def start(apk, root):
         st.update(err='', ok=0)
         _t = threading.Thread(target=_go, args=(apk, root), daemon=True)
         _t.start()
+
+
+def skip():
+    st['skip'] = 1
+
+
+def resume():
+    """切回来时看一眼有没有新的交易日，有就补上；十分钟内不重复查。"""
+    global _seen
+    if st['ok'] and time.time() - _seen > 600:
+        _seen = time.time()
+        from gq import upd
+        if upd.ends() < upd._today():
+            upd.go('start')
+
+
+_seen = time.time()
 
 
 def status():

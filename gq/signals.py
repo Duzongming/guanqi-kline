@@ -12,6 +12,8 @@ def _build():
         days, sig = {}, {}
         for n, (i, m) in enumerate(u):
             _st['p'] = n / len(u)
+            if D.EASE:
+                time.sleep(.005)
             b = D.local_day(i)[-(KEEP + 260):]
             if len(b) < 70:
                 continue

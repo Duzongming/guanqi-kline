@@ -44,6 +44,8 @@ TDX = _tdx_root()
 _op = net.opener   # 国内行情直连，不走代理
 _pool = cf.ThreadPoolExecutor(12)
 Bar = namedtuple('Bar', 'date o h l c v amt')
+SMALL = bool(os.environ.get('GQ_APP'))                   # 手机内存小，少留几只在内存里，免得被系统强行关掉
+EASE = False                                             # 手机上进了界面以后是真：后台扫全市场时让一让，别把界面拖卡
 KINDS = {'A': 'A股', 'I': '指数', 'E': 'ETF', 'C': '可转债', 'F': '期货', 'H': '港股', 'U': '美股'}
 
 
@@ -488,6 +490,33 @@ def _tx(i, a, b, path='fqkline', fq=''):
     return out
 
 
+def _older(i, k, n):
+    """本机文件（n 根）之前的老日线，从行情服务器一次几页并行取，比网页接口快；取不到是空。"""
+    from . import upd
+    c, L = '999999' if i == 'sh000001' else i[2:], []
+
+    def f(s):
+        return upd.bars(upd.MK[i[:2]], c, 800, k == 'I', s)
+    try:
+        s = max(0, n - 5)
+        while s < 16000:
+            r = list(_pool.map(f, range(s, s + 3200, 800)))
+            L += r
+            if len(r[-1]) < 800:
+                break
+            s += 3200
+    except (OSError, struct.error, IndexError):
+        return []
+    dv, out = 1000.0 if k == 'E' else 100.0, []
+    for r in reversed(L):
+        for x in r:
+            if x[0] >= 20000101 and x[4] > 0 and x[6] >= 1:
+                a = struct.unpack('<IIIIIfII', upd.pack(i, k, x))
+                v = a[6] if a[7] >> 16 != 0xc364 else a[6] * 100 + (a[7] & 0xffff)
+                out.append([a[0], a[1] / dv, a[2] / dv, a[3] / dv, a[4] / dv, v * (100 if k == 'I' else 1), round(a[5], 2)])
+    return out
+
+
 def _sohu(i, end):
     """一次取完上市以来的不复权日线：[日期,开,高,低,收,量(手),额(元)]。"""
     k = universe()[i]['kind']
@@ -535,7 +564,7 @@ _mlock = threading.Lock()
 
 def _remember(k, v):
     with _mlock:
-        if len(_mem) > 60:
+        if len(_mem) > (24 if SMALL else 60):
             _mem.pop(next(iter(_mem)))
         _mem[k] = v
     return v
@@ -587,7 +616,9 @@ def daily(i, net=True):
         c = cget('old_' + i)
         if c is None:
             end = dt.date(first // 10000, first // 100 % 100, first % 100) - dt.timedelta(days=1) if loc else dt.date.today()
-            c = _sohu(i, end)
+            c = _older(i, kind, len(loc)) if kind in 'AEI' and i[:2] in ('sh', 'sz') else []
+            if not c:
+                c = _sohu(i, end)
             if not c and kind != 'I':
                 c = [[*b[:6], b.v * (b.o + b.h + b.l + b.c) * (2.5 if kind == 'C' else 25)] for b in _fetch_tx(i, 2017 if kind == 'C' else 2005, end)]
             cput('old_' + i, c)
@@ -847,11 +878,11 @@ def series(i, net=True):
             if a is not None and z is not None and z - a > 1:
                 halt[x] = z - a - 1
     s = Series(m, bars, fac, ref, lim, lab, shr, halt)
-    if len(_ser) > 60:
+    while len(_ser) > (6 if SMALL else 60):
         try:
             _ser.pop(next(iter(_ser)))
-        except Exception:
-            pass
+        except Exception:                                # 别的线程同时在删
+            break
     _ser[k] = s
     return s
 
@@ -933,9 +964,9 @@ def auction(i, date):
         s = seen.get(z[0], 0)
         seen[z[0]] = s + 1
         out.append([round(min(10, z[0] - 555 + s / cnt[z[0]]), 2), z[1] / dv, 0])
-    try:
+    try:                                                 # 断网就整个算失败，不能把缺明细的存下来
         bk = [z for z in tdx.auction_book({'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], i[2:], date) if 555 <= z[0] <= 565 and z[2] > 0] if m['kind'] in 'AE' and date >= 20250400 else []
-    except Exception:
+    except struct.error:
         bk = []
     if len(bk) > 2:
         out = [[round(min(10, z[0] - 555 + z[1] / 60), 3), z[2], 0, z[3] * u, z[4] * u] for z in bk]
@@ -943,8 +974,6 @@ def auction(i, date):
         while out and out[-1][0] >= 10:
             out.pop()
         out.append([10, fin[1] / dv, fin[2] * u] + ([fin[2] * u, bk[-1][4] * u] if len(bk) > 2 else []))
-    if not tdx.full_auction():                           # 备用服务器给的不全，先不存
-        return out
     with _mlock:
         mo[str(date)] = out
         cput(k, dict(mo))
@@ -989,6 +1018,7 @@ def auction_vols(i, dates):
 
 
 def minutes_many(i, dates):
+    """{日期: 分时}；那天没有是 []，没取到（网络不通）是 None，以后还要再取。"""
     return dict(zip(dates, _pool.map(lambda d: _quiet(i, d), dates)))
 
 
@@ -996,7 +1026,7 @@ def _quiet(i, d):
     try:
         return minute(i, d)
     except Exception:
-        return []
+        return None
 
 
 # ---------- 板块 ----------

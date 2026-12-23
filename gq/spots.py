@@ -10,9 +10,13 @@ SKIP = 60            # 每只股票文件里的前 60 根不用：新股连续�
 def _scan():
     lead, c = {}, dict(fb=[], db=[], qc=[], rzq=[], touch=[])
     last = 0
-    for i, m in D.universe().items():
+    U = D.universe()
+    for n, (i, m) in enumerate(U.items()):
+        _st['p'] = n / len(U)
         if m['kind'] != 'A' or m['board'] == '北交所' or D.is_st(m):
             continue
+        if D.EASE:
+            time.sleep(.005)
         b = D.local_day(i)
         if len(b) < SKIP + 20:
             continue
@@ -50,11 +54,22 @@ def _scan():
     return dict(last=last, t=time.time(), lead={str(d): v for d, v in lead.items()}, c=c)
 
 
+def _slim(t):
+    """几十万行里代码和日期大量重复：相同的共用一份，内存少一大半。"""
+    if t:
+        one = {}
+        for k, L in t['c'].items():
+            t['c'][k] = [tuple([one.setdefault(x, x) for x in r]) for r in L]
+        for z in t['lead'].values():
+            z[1] = [one.setdefault(x, x) for x in z[1]]
+    return t
+
+
 def _build():
     try:
         r = _scan()
         if r['last']:
-            _mem[0] = D.cput(KEY, r)
+            _mem[0] = _slim(D.cput(KEY, r))
     finally:
         _st['run'] = False
 
@@ -63,7 +78,7 @@ def table():
     """候选表；没有就现算（约半分钟，只有第一次），本机日线新了一周以上就在后台更新。"""
     with _lock:
         if not _mem[0]:
-            _mem[0] = D.cget(KEY)
+            _mem[0] = _slim(D.cget(KEY))
         if not _mem[0]:
             _build()
         elif not _st['run'] and time.time() - _mem[1] > 3600:

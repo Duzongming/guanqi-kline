@@ -1,8 +1,9 @@
 """本机网页服务，只监听 127.0.0.1。"""
-import os, re, sys, json, time, base64, threading, traceback, mimetypes, bisect
+import os, re, sys, json, time, base64, random, threading, traceback, mimetypes, bisect
+import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import data as D, db, rounds, stats, quiz, signals, pk, hpk, pick, upd, fetch
+from . import data as D, net, tdx, db, rounds, stats, quiz, signals, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -62,6 +63,29 @@ def save(a):
     return dict(msg='已存到 ' + p)
 
 
+@api('nettest')
+def nettest(a):
+    """网络检测：普通网站和行情服务器各试一遍，告诉用户是哪一头不通。"""
+    def web():
+        try:
+            return len(D.http('https://qt.gtimg.cn/q=sh000001', timeout=5, tries=1)) > 20
+        except Exception:
+            return False
+
+    def one(s):
+        try:
+            return [s[0], s[1], round(tdx.ping(s), 2)]
+        except Exception as e:
+            return [s[0], s[1], str(e)[:60] or type(e).__name__]
+    with cf.ThreadPoolExecutor(13) as ex:
+        w = ex.submit(web)
+        r = list(ex.map(one, random.sample(tdx.SERVERS, 10) + tdx.P80[:2]))
+    n = sum(not isinstance(z[2], str) for z in r)
+    if n:
+        tdx.reset()
+    return dict(web=w.result(), ok=n, all=len(r), rows=r, tun=net._fake(net._default()))
+
+
 @api('upd')
 def updd(a):
     return upd.go(a.get('act'))
@@ -111,7 +135,7 @@ def _after(r, a, **k):
 def step(a):
     r = rnd(a)
     with r.lock:
-        n = len(r.book.fills)
+        n, i0 = len(r.book.fills), r.i
         u, k = str(a.get('unit') or 'bar'), min(5000, max(0, I(a, 'k', 1)))
         liq = r.step(u, k)
         if u == 'day' and r.tf == 'm':                 # 分时推进时一次走几天
@@ -119,7 +143,10 @@ def step(a):
                 if liq or r.over or r.call:
                     break
                 liq = r.step(u, 1)
-        return _after(r, a, liqnow=liq, newfills=r.book.fills[n:])
+        o = _after(r, a, liqnow=liq, newfills=r.book.fills[n:])
+    if r.i != i0:
+        _ahead(r)
+    return o
 
 
 @api('order')
@@ -220,9 +247,33 @@ def finish(a):
         return r.view(0, True)
 
 
+def _warm(r, ys, au=False):
+    """先在锁外面把数据取进缓存：等网络的时候，买卖、走下一根不受影响。"""
+    if r.kind in 'HU' or r.tf in ('5', '60'):
+        return
+    ds = [r.dates[y] for y in ys if y not in r.mins]
+    if ds:
+        D.minutes_many(r.sid, ds)
+    for y in ys if au else ():
+        if y not in r.au:
+            try:
+                D.auction(r.sid, r.dates[y])
+            except Exception:
+                pass
+
+
+def _ahead(r):
+    """播分时的时候，趁空把后两天的先取好；只进后台缓存，不发给界面。"""
+    if (r.play or r.tf == 'm') and not r.over and r.i + 1 < len(r.dates):
+        D._pool.submit(_warm, r, range(r.i + 1, min(len(r.dates), r.i + 3)), True)
+
+
 @api('mins')
 def mins(a):
     r = rnd(a)
+    y = I(a, 'i')
+    if 0 <= y <= r.i:
+        _warm(r, [y], True)
     with r.lock:
         return r.day_mins(I(a, 'i')) or dict(i=I(a, 'i'), m=[])
 
@@ -231,10 +282,11 @@ def mins(a):
 def pastmins(a):
     """已经走过的最近若干天分时，用于切换 1/5/15/30/60/120 分周期。"""
     r = rnd(a)
+    k = min(40, max(1, I(a, 'n', 20)))
+    _warm(r, range(max(0, r.i - k + 1), r.i + 1))
     with r.lock:
-        k = min(40, max(1, I(a, 'n', 20)))
         r._fetch(r.i - k + 1, r.i + 1)
-        return dict(days=[r.day_mins(y, False) for y in range(max(0, r.i - k + 1), r.i + 1)])
+        return dict(days=[r.day_mins(y, False) if y in r.mins else None for y in range(max(0, r.i - k + 1), r.i + 1)])
 
 
 @api('actives')
@@ -493,10 +545,12 @@ def stockmins(a):
     if x is None or s.meta['kind'] in 'HU':
         return dict(m=[])
     m = D.minute(a['sid'], I(a, 'date'))
-    try:
-        au = D.auction(a['sid'], I(a, 'date')) if m and a.get('au') else []
-    except Exception:
-        au = []
+    au = None                                            # 没要，或者没取到
+    if a.get('au'):
+        try:
+            au = D.auction(a['sid'], I(a, 'date')) if m else []
+        except Exception:
+            pass
     return dict(m=[z[:2] for z in m], tt=[z[2] for z in m] if s.meta['kind'] == 'F' else None, n=len(m), au=au, pre=s.ref[x], open=s.bars[x].o, l=s.limit[x])
 
 

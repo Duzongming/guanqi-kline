@@ -7,6 +7,14 @@ FULL = 9999          # sub 等于它表示这一根已经走完
 AUFROM = '202508'     # 2025-07-22 起每天有完整的集合竞价明细
 DAY = 240            # 股票一天 240 分钟；期货按品种，另算
 LIVE = {}
+
+
+def _keep(r):
+    """手机上最多留 3 局在内存里，别的存档里都有，用到再读。"""
+    LIVE[r.id] = r
+    if D.SMALL:
+        for k in [k for k, z in list(LIVE.items()) if z.acc and k != r.id][:-2]:
+            LIVE.pop(k, None)
 _lock = threading.RLock()
 
 A_ENTRY = {   # 名称, 根数, 选题条件
@@ -102,7 +110,7 @@ class Round:
                     s, x = P.pick(kind, cond, need, cfg)
                 if self.tf == 'd' and cond not in P.AUC:
                     break
-                if len(D.minutes_many(s.meta['id'], [s.bars[x + 1].date])[s.bars[x + 1].date]):
+                if len(D.minutes_many(s.meta['id'], [s.bars[x + 1].date])[s.bars[x + 1].date] or []):
                     break
             else:
                 raise P.NoPick('这几次抽到的品种都没有历史分时，请再试一次')
@@ -137,8 +145,8 @@ class Round:
                 self.step('min', 0)
         if cond in P.AUC:                                # 停在信号当天开盘：只看得到竞价和开盘价
             self.step('min', 0)
-        LIVE[self.id] = self
         self.save(True)
+        _keep(self)
         return self
 
     def _build(self, s, x, n, need):
@@ -218,6 +226,8 @@ class Round:
         for y in range(lo, len(rows)):
             m = ms.get(dates[y])
             r = rows[y]
+            if m is None and y >= s:
+                raise P.NoPick('分时没有取到：连不上行情服务器，请检查网络后再试')
             if not m:
                 if y > s:
                     break
@@ -258,7 +268,9 @@ class Round:
         if ys:
             r = D.minutes_many(self.sid, [self.dates[y] for y in ys])
             for y in ys:
-                m = r.get(self.dates[y]) or []
+                m = r.get(self.dates[y])
+                if m is None:                            # 网络不通，不能当成这天没有
+                    continue
                 if m:
                     q = self.rows[y]
                     self.tt[y] = [z[2] for z in m] if self.kind == 'F' else None
@@ -271,7 +283,7 @@ class Round:
             try:
                 a = D.auction(self.sid, self.dates[y])
             except Exception:
-                a = []
+                return None
             q = self.rows[y]
             self.au[y] = [[x, D.rnd(p * q['k'], self.dp + (1 if self.kind == 'I' else 0)), *v] for x, p, *v in a]
         return self.au[y]
@@ -318,7 +330,7 @@ class Round:
                 if z and (not self.zg or self.zg[-1][1] != z * 1e4):
                     self.zg.append([y, z * 1e4])
         if getattr(self, 'ck', None) is None:
-            self.ck, self.ckw = self._decay(D.top10(self.sid, 0 if getattr(self, 'ckw', 0) else 4)), 1
+            self.ck, self.ckw = self._decay(D.top10(self.sid, 0 if getattr(self, 'ckw', 0) else .2)), 1
         r = dict(ck=[z for z in self.ck or [] if z[0] <= last], ff=D.free_shares(self.sid), lt=p.get('lt', 0), zg=[z for z in self.zg if z[0] <= last])
         if p.get('ss', 0) > 19000000:
             r['age'] = max(0, (_d(self.dates[last]) - _d(p['ss'])).days)
@@ -326,17 +338,31 @@ class Round:
             r.update(dy=p.get('dy', ''), gn=' '.join(p.get('gn', [])), zy=p.get('zy', ''), dw=p.get('dw', ''))
         return r
 
+    def _need(self, y):
+        """要用第 y 根的分时；网络不通就停在原地，不能把这天当成没有分时直接走完。"""
+        self._fetch(y, y + 4)
+        if y not in self.mins and y < len(self.rows):
+            self._fetch(y, y + 1)
+            if y not in self.mins:
+                raise Reject('分时没有取到：连不上行情服务器，请检查网络后再点一次')
+
     def _tk(self, y):
         """首次触板时走过了几分钟；没有分时或分钟里看不出来就是 None。"""
         if y not in self.mins:
             self._fetch(y, y + 1)
-        u = self.rows[y]['l'][0]
-        return next((j + 1 for j, z in enumerate(self.mins.get(y) or []) if z[0] >= u - 1e-6), None)
+        m, r = self.mins.get(y) or [], self.rows[y]
+        u = r['l'][0]
+        k = next((j + 1 for j, z in enumerate(m) if z[0] >= u - 1e-6), None)
+        if k is None and m and r['p'][1] >= u - 1e-6:    # 只在一分钟里面碰了一下，每分钟的收盘看不出来：算最接近的那一分钟
+            k = max(range(len(m)), key=lambda j: m[j][0]) + 1
+        return k
 
     def day_mins(self, y, auct=True):
         if self.kind in 'HU' or self.kind == 'F' and self.tf != 'm' or self.tf in ('5', '60') or not 0 <= y <= self.i:
             return None
         self._fetch(y, y + 1)
+        if y not in self.mins:
+            raise Reject('分时没有取到：连不上行情服务器')
         m = self.mins.get(y) or []
         n = len(m)
         if y == self.i and self.sub != FULL:
@@ -358,8 +384,8 @@ class Round:
                 m = (self.mins.get(y) or [])[:k]
                 lo = min([p[0]] + [z[0] for z in m]) if k is not None else p[0]           # 分钟里看不出何时触板：只用已知的开盘价，不编一个没成交过的最低
                 return [p[0], u, lo, u], round(sum(z[1] for z in m)) if k is not None else self.rows[y - 1]['v'] // 3 if y else 0
-            m = self.mins[y][:self.sub]
-            ps = [z[0] for z in m]
+            m = (self.mins.get(y) or [])[:self.sub]
+            ps = [z[0] for z in m] or [self.book.price or p[0]]
             return [p[0], max([p[0]] + ps), min([p[0]] + ps), ps[-1]], sum(z[1] for z in m)
         return p, v
 
@@ -445,7 +471,7 @@ class Round:
                     break
         elif self.bymin(unit):
             if self.sub != FULL:                         # 日线局：开盘价停过，或重开程序后接着播
-                self._fetch(self.i, self.i + 1)
+                self._need(self.i)
                 if not self.mins.get(self.i):
                     self.sub = FULL
                     self._feed(self.rows[self.i]['p'], True)
@@ -453,8 +479,8 @@ class Round:
                     self.save()
                     return self.book.liq
             if self.sub == FULL:
+                self._need(self.i + 1)
                 self._enter()
-                self._fetch(self.i, self.i + 4)
                 self.sub = 0
                 p = self.rows[self.i]['p'][0]
                 if self.mins.get(self.i):
@@ -679,7 +705,7 @@ class Round:
             if self.tf == 'm' or self.part and self.sub:
                 self.play = self.tf != 'm'
                 self._fetch(self.i, self.i + 3)
-            LIVE[rid] = self
+            _keep(self)
             return self
 
     # ---------- 给前端 ----------
@@ -712,7 +738,10 @@ class Round:
         except Exception:                                # 资料读不出来不能影响训练
             v['co'] = {}
         if self.tf == 'm' or self.play:
-            v['day'] = self.day_mins(self.i)
+            try:
+                v['day'] = self.day_mins(self.i)
+            except Reject:                               # 网络不通：别的照常给，分时由界面再来取
+                v['day'] = None
         if kn:
             v['name'], v['code'], v['sid'] = self.name, self.code, self.sid
             v['hy'] = D.industry(self.sid) if self.kind == 'A' else ''

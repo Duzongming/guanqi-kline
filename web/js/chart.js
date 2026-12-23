@@ -173,7 +173,7 @@ class Cell {
   }
   fsdraw(x, C) {
     const st = this.st, k = this.day === undefined || this.day === null ? st.cur : this.day, q = st.mins[k]; x.fillStyle = C.tx; x.textAlign = 'center';
-    if (q && q.m && !q.au && this.gp.needday) this.gp.needday(k); if (!q || !q.m) { this.leg.innerHTML = this.lh = ''; x.fillText(q === undefined || st.ld && st.ld.has(k) ? '正在取分时…' : '这一天没有分时数据', this.W / 2, this.H / 2); if (q === undefined && this.gp.needday) this.gp.needday(k); return; }
+    if (q && q.m && !q.au && this.gp.needday) this.gp.needday(k); if (!q || !q.m) { this.leg.innerHTML = this.lh = ''; x.fillText(q === undefined && st.mer && st.mer[k] > Date.now() ? '分时没有取到，正在重试（网络可能不通）' : q === undefined || st.ld && st.ld.has(k) ? '正在取分时…' : '这一天没有分时数据', this.W / 2, this.H / 2); if (q === undefined && this.gp.needday) this.gp.needday(k); return; }
     const keep = [this.bw, this.r]; try { this.fspaint(x, C, k, q); } finally { [this.bw, this.r] = keep; }
   }
   // 分时图：左侧集合竞价，主图价格线和均价线，下面是和K线一样的副图
