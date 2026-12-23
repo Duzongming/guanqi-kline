@@ -42,12 +42,8 @@ def _promo(s, x, weak):
     return None if not n else True if n[1] else False if n[0] < weak else None
 
 
-def _vol(s, a, b):
-    return sum(z.v for z in s.bars[a:b]) / (b - a)
-
-
 def _lian2(s, p, x):
-    return _promo(s, x, .03) if D.is_up(s, x) and not any(D.is_up(s, y) for y in range(x - 10, x)) else None
+    return _promo(s, x, .03) if P.shou(s, x) else None
 
 
 def _lian3(s, p, x):
@@ -60,8 +56,7 @@ def _he(s, p, x):
 
 
 def _zha(s, p, x):
-    l = s.limit[x]
-    return _promo(s, x, 0) if l and s.bars[x].h >= l[0] - 1e-6 and not D.is_up(s, x) else None
+    return _promo(s, x, 0) if P.zhaban(s, x) else None
 
 
 def _duan(s, p, x):
@@ -74,10 +69,7 @@ def _duan(s, p, x):
 
 
 def _jia(s, p, x):
-    if p[x] < p[x - 1] * 1.03:
-        return None
-    h = max(p[x - 60:x])
-    if p[x] <= h or max(p[x - 10:x]) >= h or s.bars[x].v < 1.8 * _vol(s, x - 5, x):
+    if not P.tupo(s, p, x):
         return None
     f = p[x + 1:x + 11]
     if min(f) <= p[x] * .88:
@@ -86,40 +78,28 @@ def _jia(s, p, x):
 
 
 def _hui(s, p, x):
-    h = max(p[x - 12:x + 1])
-    if not .65 <= p[x] / h <= .85:
-        return None
-    k = p.index(h, x - 12)
-    if x - k < 3 or h < 1.4 * min(p[k - 10:k]) or s.bars[x].v > .5 * max(z.v for z in s.bars[k - 1:k + 2]):
+    if not P.hui(s, p, x):
         return None
     g = max(p[x + 1:x + 11]) / p[x]
     return True if g >= 1.2 else False if g < 1.05 else None
 
 
 def _cai(s, p, x):
-    m = sum(p[x - 19:x + 1]) / 20
-    if not .98 <= p[x] / m <= 1.02 or p[x] >= p[x - 1] or m < 1.02 * sum(p[x - 24:x - 4]) / 20 or max(p[x - 15:x]) < 1.08 * p[x] or s.bars[x].v > .6 * _vol(s, x - 20, x):
+    if not P.cai(s, p, x):
         return None
     f = p[x + 1:x + 11]
     return True if max(f) >= p[x] * 1.15 and min(f) > p[x] * .96 else False if max(f) < p[x] * 1.05 else None
 
 
 def _xi(s, p, x):
-    b = s.bars[x]
-    if p[x] > p[x - 1] * .94 or b.c >= b.o:
-        return None
-    h = max(p[x - 20:x])
-    if p[x - 1] < 1.3 * min(p[x - 20:x]) or p[x - 1] < .93 * h or b.v < 1.5 * _vol(s, x - 6, x - 1):
+    if not P.gao(s, p, x):
         return None
     g = max(p[x + 1:x + 11])
-    return True if g > h * 1.03 else False if g < p[x] * 1.05 else None
+    return True if g > max(p[x - 20:x]) * 1.03 else False if g < p[x] * 1.05 else None
 
 
 def _di(s, p, x):
-    if p[x] < p[x - 1] * 1.04 or s.bars[x].v < 3 * _vol(s, x - 20, x):
-        return None
-    q = p[x - 120:x]
-    if p[x] > 1.25 * min(q) or p[x] > .7 * max(q):
+    if not P.di(s, p, x):
         return None
     g = max(p[x + 1:x + AFT]) / p[x]
     return True if g >= 1.3 else False if g < 1.08 else None

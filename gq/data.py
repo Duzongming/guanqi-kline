@@ -804,7 +804,7 @@ def limit_pct(m, date, idx, listed_full):
     elif b == '北交所':
         p, free = 0.30, 1
     else:
-        p = 0.05 if is_st(m) else 0.10
+        p = 0.05 if is_st(m) and date < 20260706 else 0.10       # 2026-07-06 起主板 ST 也是 10%
         free = 5 if date >= 20230410 else 1
     return None if listed_full and idx < free else p
 

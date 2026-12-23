@@ -23,7 +23,10 @@ A_ENTRY = {   # 名称, 根数, 选题条件
     'dn': ('下跌趋势', 100, 'dn'), 'dt': ('跌停训练', 150, 'dt'), 'ldt': ('连续跌停训练', 150, 'ldt'), 'vp': ('量价训练', 150, 'vp'),
     'fs': ('分时训练', 1, 'any'), 'hot': ('强势训练', 150, 'hot'),
     'fanbao': ('断板反包训练', 60, 'fanbao'), 'qiang': ('集合竞价抢筹训练', 20, 'qiang'), 'rzq': ('集合竞价弱转强训练', 20, 'rzq'),
-    'dragon': ('龙头战法训练', 60, 'dragon'), 'ultra': ('超短线训练', 10, 'ultra'), 'daban': ('打板训练', 20, 'daban')}
+    'dragon': ('龙头战法训练', 60, 'dragon'), 'ultra': ('超短线训练', 10, 'ultra'), 'daban': ('打板训练', 20, 'daban'),
+    'erban': ('一进二训练', 10, 'erban'), 'fanhe': ('反核训练', 10, 'fanhe'), 'zhaban': ('炸板次日训练', 20, 'zhaban'), 'hui': ('龙回头训练', 30, 'hui'),
+    'tupo': ('放量突破训练', 60, 'tupo'), 'cai': ('缩量回踩训练', 60, 'cai'), 'di': ('底部放量训练', 60, 'di'), 'chaodi': ('超跌抄底训练', 60, 'chaodi'),
+    'gao': ('高位长阴训练', 60, 'gao'), 'heng': ('横盘变盘训练', 100, 'heng'), 'xin': ('次新股训练', 60, 'xin'), 'zuot': ('做T训练', 5, 'zuot')}
 B_ENTRY = {'blind': ('双盲训练', 'A', 150), 'zt': ('涨停训练', 'A', 50), 'index': ('指数训练', 'I', 150), 'fut': ('期货训练', 'F', 50),
            'hk': ('港股训练', 'H', 150), 'us': ('美股训练', 'U', 150), 'cb': ('可转债训练', 'C', 50), 'etf': ('ETF训练', 'E', 150),
            'spec': ('指定训练', None, 150), 'signal': ('K线回测', 'A', 50), 'pred': ('随机选股', 'A', 50), 'quiz': ('去练习', 'A', 150)}
@@ -56,15 +59,17 @@ class Round:
             cfg['n'] = 'max'
         elif cfg.get('n'):
             n = max(1, min(int(cfg['n']), 5000))
-        if cond in P.MARKET or cond == 'ultra':
+        if cond in P.STOCK:
             if kind != 'A':
                 raise P.NoPick('这个训练只有沪深A股')
             if cond == 'daban':                          # 每次触板都停下来，下一步再揭晓
                 cfg['touch'], cfg['tf'] = True, 'd'
             elif cfg.get('tf') not in ('d', 'm'):
                 cfg['tf'] = 'd'
-            if cond in P.AUC:
+            if cond in P.OPEN:
                 cfg['openstep'] = False
+            if cond == 'zuot':                           # 手里先有底仓，按分钟走，T+1
+                cfg['tf'], cfg['t1'] = 'm', True
         self.title, self.kind = title, kind
         self.tf = cfg.get('tf') or 'd'
         if entry == 'fs':
@@ -108,7 +113,7 @@ class Round:
                         raise
                     auf = False
                     s, x = P.pick(kind, cond, need, cfg)
-                if self.tf == 'd' and cond not in P.AUC:
+                if self.tf == 'd' and cond not in P.OPEN:
                     break
                 if len(D.minutes_many(s.meta['id'], [s.bars[x + 1].date])[s.bars[x + 1].date] or []):
                     break
@@ -138,12 +143,19 @@ class Round:
             self.sub = 'touch'
         self.book.price = self._bar(self.i)[0][3]
         self._lim()
-        self.book.curve.append([self.i, r2(bal)])
+        if cond == 'zuot':
+            self.book.t = self.i
+            q = int(self.book.maxopen() * min(.9, max(.1, float(cfg.get('pos') or 50) / 100)))
+            if q < 1:
+                raise P.NoPick('账户的钱不够买这只股票的底仓，请再点一次')
+            self.book.open(1, q)
+            self.book.fills[-1]['why'] = '开局底仓'
+        self.book.curve.append([self.i, r2(self.book.equity)])
         if self.tf == 'm':
             self._fetch(self.i - 1, self.i + 3)
             if entry == 'fs':
                 self.step('min', 0)
-        if cond in P.AUC:                                # 停在信号当天开盘：只看得到竞价和开盘价
+        if cond in P.OPEN:                               # 停在信号当天开盘：只看得到竞价和开盘价
             self.step('min', 0)
         self.save(True)
         _keep(self)
@@ -455,9 +467,9 @@ class Round:
             if self.sub >= len(self.mins[self.i]):
                 self.sub = 'touch'
         if self.sub == 'touch':
+            p = self._rest()
             self.sub = FULL
-            p = self.rows[self.i]['p']
-            self._feed([self.book.price, *p[1:]], self.i > self.s)
+            self._feed(p, self.i > self.s)
             self._chk()
             self.save()
             return self.book.liq
@@ -548,15 +560,26 @@ class Round:
         r = self.rows[self.i]['p']
         return r[2] < l[0] - 1e-6 and random.Random('%s-%d' % (self.id, self.i)).random() < P.RULES['touchp']
 
+    def _rest(self):
+        """当天剩下那段的开高低收：已经走过的高低点不能再拿来成交。"""
+        p, u = self.rows[self.i]['p'], self.sub
+        if u in (0, FULL):
+            return p
+        k, m, o = self._tk(self.i) if u == 'touch' else u, self.mins.get(self.i) or [], self.book.price
+        if k is None or not m:                           # 分不清先后：只用眼前价和收盘价
+            return [o, max(o, p[3]), min(o, p[3]), p[3]]
+        a, b = [z[0] for z in m[:k]] + [p[0]], [z[0] for z in m[k:]] + [o, p[3]]
+        # 每分钟只有收盘价：全天最高最低出现在后半段才用准确值
+        return [o, p[1] if max(b) >= max(a) else max(b), p[2] if min(b) < min(a) else min(b), p[3]]
+
     def _one(self):
         if self.tf == 'm':
             if self.sub == FULL:
                 self._enter()
                 self._fetch(self.i, self.i + 4)
-            else:
-                self.sub = FULL
+            p = self._rest()
             self.sub = FULL
-            return self._feed(self.rows[self.i]['p'], True)
+            return self._feed(p, True)
         if self.cfg.get('openstep') and self.sub == FULL:
             self._enter()
             self.sub = 0
@@ -568,8 +591,9 @@ class Round:
                 if r['l'] and r['p'][1] >= r['l'][0] - 1e-6 > r['p'][0]:
                     self.sub = 'touch'
                     return self._feed(self._bar(self.i)[0], False, False)
+        p = self._rest()
         self.sub = FULL
-        self._feed(self.rows[self.i]['p'], True)
+        self._feed(p, True)
 
     def back(self):
         if not self.cfg.get('back'):

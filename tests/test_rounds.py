@@ -77,6 +77,41 @@ class T(unittest.TestCase):
                 A['order'](dict(id=v['id'], act='full', side=1)); self.assertGreater(r.book.q, 0)
             A['step'](dict(id=v['id'], k=1)); A['finish'](dict(id=v['id']))
 
+    def test_more_modes(self):
+        """后加的训练：起点符合规则；停在开盘的不带后面的数据；做T开局就有昨天的底仓。"""
+        from gq import data as D, pick as P
+        for e in ('erban', 'fanhe', 'zhaban', 'hui', 'tupo', 'cai', 'di', 'chaodi', 'gao', 'heng', 'xin', 'zuot'):
+            v = self.go('A', e, kind='A', auf=True, t1=True, ban=True)
+            r = rounds.Round.load(v['id']); s = D.series(r.sid); x = [b.date for b in s.bars].index(r.dates[r.s])
+            self.assertEqual(r.n, rounds.A_ENTRY[e][1], e); self.assertTrue(P.ok(e, s, x, r.n, {}, P.adj(s)), e)
+            t = json.dumps(v, ensure_ascii=False); self.assertNotIn(r.name, t); self.assertNotIn(r.sid, t)
+            if e in P.OPEN:
+                self.assertEqual((r.sub, r.i), (0, r.s + 1)); self.assertEqual(len(set(v['bars'][-1][:4])), 1); self.assertTrue(D.is_up(s, x))
+                q = r.rows[r.i]; z = json.dumps(dict(r.view(), secs=0)); q['m'] *= .9; q['p'] = [q['p'][0], q['p'][1] * 1.2, q['p'][2] * .8, q['p'][3] * .9]; q['v'] *= 3; q['a'] *= 3; q['t'] *= 3; q['f'] = 0
+                self.assertEqual(z, json.dumps(dict(r.view(), secs=0)))
+            if e == 'zuot':
+                b = r.book; q = b.q
+                self.assertGreater(q, 0); self.assertEqual(b.closable, 0); self.assertAlmostEqual(q * b.price / b.start, .5, delta=.1)
+                A['step'](dict(id=v['id'], unit='min', k=5)); self.assertEqual(b.closable, q)      # 第二天底仓能卖
+                A['order'](dict(id=v['id'], act='open', side=1, qty=1)); self.assertEqual(b.closable, q)     # 当天买的不能卖
+            A['finish'](dict(id=v['id']))
+
+    def test_rest_of_day(self):
+        """走到一半再往下走：挂单只能按后半段的价格成交，不能按已经过去的低点成交。"""
+        v = self.go('A', 'spec', kind='A', sid='sh600519', date='20240605', n=30)
+        for _ in range(25):
+            v = A['step'](dict(id=v['id'], unit='min', k=121)); r = rounds.Round.load(v['id']); m = [z[0] for z in r.mins[r.i]]
+            lo, now = min(m[:120]), m[119]
+            if min(m[120:]) > lo + .5 and now > lo + .5:
+                break
+            v = A['step'](dict(id=v['id'], unit='day', k=1))
+        else:
+            self.skipTest('没有合适的一天')
+        i = r.i
+        A['order'](dict(id=v['id'], act='place', type='limit', side=1, price=lo, qty=1)); r.play = False
+        A['step'](dict(id=v['id'], unit='bar', k=1))
+        self.assertFalse([f for f in r.book.fills if f['t'] == i])
+
     def test_intrabar_blind(self):
         """5 分钟 / 1 小时：当天中途的市值不能是收盘市值，大盘只给到前一天。"""
         for tf in ('5', '60'):

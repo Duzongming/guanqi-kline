@@ -2,33 +2,48 @@
 (function (G) {
 'use strict';
 const Q = G.GQ, { $, $$, esc, num, pct, cl, day, dur, ago, api, toast } = Q;
-const DESC = { spec: '自选股票和开始日期', blind: '股票、时间都不告诉你', random: '同双盲，可限定一只股票', naked: '连价格都不告诉你', zt: '从涨停当天开始', first: '从首个涨停开始', lian: '从连续第 2 个涨停开始', up: '后面一定有一段上涨', dn: '后面一定有一段下跌', dt: '从跌停当天开始', ldt: '从连续第 2 个跌停开始', vp: '放量并且涨跌幅达标后开始', fs: '随机一天，逐分钟走完', hot: '近期新高或多次涨停的股票', fanbao: '断板后又收回来', qiang: '高开放量，抢着买', rzq: '昨天走弱，今天高开', dragon: '当天全市场最高连板', ultra: '活跃股，只做 10 天', daban: '停在触板那一刻' };
+const DESC = { spec: '自选股票和开始日期', blind: '股票、时间都不告诉你', random: '同双盲，可限定一只股票', naked: '连价格都不告诉你', zt: '从涨停当天开始', first: '从首个涨停开始', lian: '从连续第 2 个涨停开始', up: '后面一定有一段上涨', dn: '后面一定有一段下跌', dt: '从跌停当天开始', ldt: '从连续第 2 个跌停开始', vp: '放量并且涨跌幅达标后开始', fs: '随机一天，逐分钟走完', hot: '近期新高或多次涨停的股票', fanbao: '断板后又收回来', qiang: '高开放量，抢着买', rzq: '昨天走弱，今天高开', dragon: '当天全市场最高连板', ultra: '活跃股，只做 10 天', daban: '停在触板那一刻', erban: '昨天首板，停在今天开盘', fanhe: '昨天涨停，今天低开', zhaban: '从炸板当天收盘开始', hui: '大涨后缩量回调', tupo: '放量创 60 日新高', cai: '缩量回踩 20 日线', di: '低位突然放量', chaodi: '20 天跌掉四分之一以上', gao: '高位放量大跌', heng: '窄幅横盘两个月后', xin: '上市半年左右的新股', zuot: '手里有底仓，天天做差价' };
 const HOW = { fanbao: '反包：断板后一两天内，收盘越过断板日最高价，并且涨 5% 以上。选「断板当天」就从断板那天收盘开始，自己判断能不能反包',
   qiang: '停在当天开盘，只看得到竞价和开盘价。条件：高开但没到涨停，竞价量占昨天成交量的比例够大；2025年7月下旬以后有逐笔竞价的，还要求 9:20 后价格抬高、匹配量变大、最后剩的是买单',
   rzq: '停在当天开盘，只看得到竞价和开盘价。弱：昨天摸到涨停没封住，或者连板断了并且涨幅不到 3%；强：今天高开，竞价放量',
   dragon: '龙头：连板数是当天全市场最高的（不算 ST、北交所和新股），并列也算。选「断板后」就从它第一次断板那天收盘开始，练龙回头',
   ultra: '近 10 天有过涨停，5 天平均换手 5% 以上。默认 T+1、涨跌停不能买卖',
-  daban: '停在首次触板那一刻，可以按涨停价买；下一步才揭晓封住还是炸板。后面每次触板也会停' }, SHORT = { fanbao: 60, qiang: 20, rzq: 20, dragon: 60, ultra: 10, daban: 20 };
+  daban: '停在首次触板那一刻，可以按涨停价买；下一步才揭晓封住还是炸板。后面每次触板也会停',
+  erban: '昨天是首板（前 10 天没有涨停），停在今天开盘，只看得到竞价和开盘价，自己判断能不能晋级二板。开在涨停或跌停上的不出',
+  fanhe: '昨天封住涨停，今天却低开，停在开盘。练的是敢不敢低吸、手里有货该不该走',
+  zhaban: '当天摸到涨停没封住，从收盘开始，练第二天是反包还是继续走弱',
+  hui: '10 天内涨过 40%，见顶 3 天以上，回落 15%～35%，量缩到高点的一半以下',
+  tupo: '收盘创 60 日新高，涨 3% 以上，量是前 5 天的 1.8 倍，并且前 10 天没有新高。可能是真突破，也可能是假的',
+  cai: '20 日线向上，股价回落到线附近，量不到 20 天平均的六成',
+  di: '离半年低点不到 25%、比半年高点低三成以上，当天涨 4% 以上，量是 20 天平均的 3 倍',
+  chaodi: '收盘创 20 日新低，并且比 20 天内最高收盘价低 25% 以上。练抄底，也练忍住不抄',
+  gao: '20 天涨过 30%，离高点不远，当天放量收阴跌 6% 以上。可能是洗盘，也可能是出货',
+  heng: '两个月（40 根）里高低差不到 15%，最近 10 天还在缩量。往哪边走自己等',
+  xin: '上市后第 60～150 个交易日，前面的K线就是它的全部历史',
+  zuot: '开局按收盘价先买好底仓，之后 5 天一分钟一分钟走。T+1：昨天的货今天能卖，今天买的明天才能卖。结算时和一直拿着不动比一比' }, SHORT = { erban: 10, fanhe: 10, zhaban: 20, hui: 30, tupo: 60, cai: 60, di: 60, chaodi: 60, gao: 60, heng: 100, xin: 60, zuot: 5, fanbao: 60, qiang: 20, rzq: 20, dragon: 60, ultra: 10, daban: 20 };
 const BD = { blind: 'A股，不知道是谁、什么时候', zt: '从首次触板那一刻开始', index: '随机指数', fut: '加权合约，多空都能做，5～20 倍', hk: '随机港股', us: '随机美股', cb: '随机可转债', etf: '随机ETF' };
-const AK = { A: Object.keys(DESC), I: ['spec', 'blind', 'random', 'up', 'dn', 'fs'], F: ['spec', 'blind', 'random', 'naked'] }, BK = Object.keys(BD);
+const GR = [['基础', ['spec', 'blind', 'random', 'naked', 'fs', 'zuot']], ['打板接力', ['zt', 'first', 'lian', 'daban', 'zhaban', 'fanbao', 'dragon', 'hui', 'ultra']], ['集合竞价', ['qiang', 'rzq', 'erban', 'fanhe']], ['趋势形态', ['up', 'dn', 'hot', 'tupo', 'cai', 'heng', 'vp', 'xin']], ['抄底逃顶', ['di', 'chaodi', 'gao', 'dt', 'ldt']]];
+const AK = { A: GR.flatMap(x => x[1]), I: ['spec', 'blind', 'random', 'up', 'dn', 'fs'], F: ['spec', 'blind', 'random', 'naked'] }, BK = Object.keys(BD);
 const sg = (L, v) => L.map(([a, b]) => [a, b]);
 
 // ---- 开局配置 ----
 function fieldsA(e, kind) {
   const A = kind === 'A', F = kind === 'F', fs = e === 'fs'; const L = []; const p = (...x) => L.push(...x);
   if (e === 'spec') p({ k: 'sid', n: '品种', t: 'stock', kind: () => kind }, { k: 'date', n: '开始日期', t: 'date' }, { k: 'n', n: '训练根数', t: 'seg', d: '100', o: ['20', '30', '50', '100', '200', '500', 'max'].map(x => [x, x === 'max' ? '到最新' : x]) }); if (e === 'random') p({ k: 'sid', n: '限定一只', s: '不选就随机', t: 'stock', kind: () => kind });
-  const sh = SHORT[e], au = e === 'qiang' || e === 'rzq', board = e === 'daban';
+  const sh = SHORT[e], au = e === 'qiang' || e === 'rzq', board = e === 'daban', open = au || e === 'erban' || e === 'fanhe', zt = e === 'zuot';
   if (e === 'fanbao') p({ k: 'fst', n: '从哪天开始', t: 'seg', d: '', o: [['', '反包当天'], ['break', '断板当天']] }, { k: 'fk', n: '断板前几连板', t: 'seg', d: '2', o: [['1', '1板以上'], ['2', '2板以上'], ['3', '3板以上'], ['4', '4板以上']] });
   if (e === 'dragon') p({ k: 'dst', n: '从哪天开始', t: 'seg', d: '', o: [['', '连板中'], ['back', '断板后']] }, { k: 'dk', n: '至少几连板', t: 'seg', d: '3', o: [['3', '3板'], ['4', '4板'], ['5', '5板'], ['7', '7板']] });
   if (board) p({ k: 'dbk', n: '打第几板', t: 'seg', d: '', o: [['', '不限'], ['1', '首板'], ['2', '2板'], ['3', '3板以上']] });
   if (au) p({ k: 'gap', n: '至少高开 %', t: 'num', d: 2, min: 2, max: 19 }, { k: 'aur', n: '竞价量占昨天成交量 %', s: '也叫竞昨比', t: 'num', d: e === 'qiang' ? 5 : 3, min: 1, max: 100 });
+  if (e === 'fanhe') p({ k: 'low', n: '至少低开 %', t: 'num', d: 2, min: 1, max: 15 });
+  if (zt) p({ k: 'pos', n: '底仓占资金 %', s: '剩下的钱用来做T', t: 'num', d: 50, min: 10, max: 90 });
   if (e !== 'spec' && !fs) p({ k: 'nolim', n: '不限根数', s: '一直走到最新，随时可以结算', t: 'sw', d: !sh && !!Q.S.pref.nolim, if: v => v.tf !== '5' && v.tf !== '60' }, { k: 'n', n: '训练根数', t: 'num', d: sh || +Q.S.pref.defn || (F ? 100 : { first: 100, up: 100, dn: 100 }[e] || 150), min: 5, max: 3000, if: v => !v.nolim || v.tf === '5' || v.tf === '60' });
   if (A && !'spec'.includes(e)) p({ k: 'board', n: '市场', t: 'seg', d: '', o: [['', '不限'], ['主板', '主板'], ['创业板', '创业板'], ['科创板', '科创板']] });
-  if (!F && !fs && !board) p({ k: 'tf', n: '数据', t: 'seg', d: au || e === 'ultra' ? 'm' : 'd', o: [['d', '日线'], ['m', '日线(分时)']].concat(sh ? [] : [['5', '5分钟'], ['60', '1小时']]) }); if (F) p({ k: 'tf', n: '数据', s: '期货分时只有最近几个月，含夜盘', t: 'seg', d: 'd', o: [['d', '日线'], ['m', '日线(分时)']] }); if (e === 'vp') p({ k: 'vdir', n: '方向', t: 'seg', d: 'up', o: [['up', '放量上涨'], ['dn', '放量下跌']] }, { k: 'vk', n: '和前几根均量比', t: 'num', d: 1, min: 1, max: 60 }, { k: 'vmul', n: '成交量倍数', t: 'num', d: 2 }, { k: 'vamp', n: '涨跌幅度 %', t: 'num', d: 5 });
+  if (!F && !fs && !board && !zt) p({ k: 'tf', n: '数据', t: 'seg', d: open || e === 'ultra' ? 'm' : 'd', o: [['d', '日线'], ['m', '日线(分时)']].concat(sh ? [] : [['5', '5分钟'], ['60', '1小时']]) }); if (F) p({ k: 'tf', n: '数据', s: '期货分时只有最近几个月，含夜盘', t: 'seg', d: 'd', o: [['d', '日线'], ['m', '日线(分时)']] }); if (e === 'vp') p({ k: 'vdir', n: '方向', t: 'seg', d: 'up', o: [['up', '放量上涨'], ['dn', '放量下跌']] }, { k: 'vk', n: '和前几根均量比', t: 'num', d: 1, min: 1, max: 60 }, { k: 'vmul', n: '成交量倍数', t: 'num', d: 2 }, { k: 'vamp', n: '涨跌幅度 %', t: 'num', d: 5 });
   if (!fs) p({ k: 'adj', n: '复权', t: 'seg', d: 'qfq', o: [['qfq', '前复权'], ['hfq', '后复权']] }); if (e !== 'spec') { p({ k: 'from', n: '时间从', t: 'month' }, { k: 'to', n: '到', t: 'month' }); if (!fs && e !== 'up' && e !== 'dn') p({ k: 'diff', n: '难度', s: '越难，后面出现大段上涨的机会越少', t: 'seg', d: Q.S.pref.diff || '', o: [['', '纯随机'], ['easy', '简单'], ['normal', '普通'], ['hard', '困难'], ['hell', '地狱']] }); if (A) p({ k: 'nost', n: '过滤 ST', t: 'sw', d: Q.S.pref.nost !== false }); if (A || kind === 'E') p({ k: 'auf', n: '只抽有完整竞价的日子', s: '2025年8月以后，能看到逐笔竞价；上面选了时间就按时间来', t: 'sw', d: Q.S.pref.auf !== false }); }
   p({ h: '资金与规则' }, { k: 'levon', n: '多空杠杆', s: '打开后可以做空', t: 'sw', d: F }, { k: 'lev', n: '倍数', t: 'num', d: 5, min: 1, max: 25, if: v => v.levon }, { k: 'mm', n: '最低维持保证金率 %', t: 'num', d: 50, if: v => v.levon }, { k: 'levfee', n: '杠杆手续费 %', t: 'num', d: .03, if: v => v.levon }, { k: 'fee', n: '手续费 %', s: '买卖各收一次', t: 'num', d: .03, min: 0, max: 5 }, { k: 'ratio', n: '投入资金比例 %', t: 'num', d: 100, min: 1, max: 100 });
-  if (A) p({ k: 't1', n: 'T+1', t: 'sw', d: !!sh }, { k: 'ban', n: '涨跌停禁止买卖', t: 'sw', d: !!sh }); p({ k: 'tp', n: '默认止盈 %', s: '开仓时自动挂，0 为不用', t: 'num', d: 0 }, { k: 'sl', n: '默认止损 %', t: 'num', d: 0 }, { k: 'trail', n: '追踪止损', t: 'seg', d: '', o: [['', '关'], ['diff', '价格差'], ['ratio', '等比差']] });
-  p({ h: '操作方式' }, { k: 'simple', n: '简易模式', s: '只有买入、结算、观望', t: 'sw' }, { k: 'samekey', n: '买卖同键', t: 'sw', if: v => v.simple }, { k: 'openstep', n: '开盘买卖', s: '每根先给开盘价，再走完', t: 'sw', if: v => !au && !board && (!v.tf || v.tf !== 'm') }, { k: 'back', n: '允许回退K线', s: '空仓时可退一根', t: 'sw' }, { k: 'skip', n: '买卖后自动走一根', t: 'sw' }, { k: 'pushmode', n: '推进方式', t: 'seg', d: 'src', o: [['src', '按源K线'], ['sel', '按选中周期']] }, { k: 'pflat', n: '空仓时一次走几根', s: '日线(分时)下是走几天', t: 'num', d: 1, min: 1 }, { k: 'phold', n: '持仓时一次走几根', t: 'num', d: 1, min: 1 }, { k: 'autoflat', n: '结束时自动平仓', t: 'sw' }, { k: 'thought', n: '结束后写心得', t: 'sw' }, { k: 'quick', n: '结束后直接下一局', t: 'sw' }); return L;
+  if (A && !zt) p({ k: 't1', n: 'T+1', t: 'sw', d: !!sh }); if (A) p({ k: 'ban', n: '涨跌停禁止买卖', t: 'sw', d: !!sh }); p({ k: 'tp', n: '默认止盈 %', s: '开仓时自动挂，0 为不用', t: 'num', d: 0 }, { k: 'sl', n: '默认止损 %', t: 'num', d: 0 }, { k: 'trail', n: '追踪止损', t: 'seg', d: '', o: [['', '关'], ['diff', '价格差'], ['ratio', '等比差']] });
+  p({ h: '操作方式' }, { k: 'simple', n: '简易模式', s: '只有买入、结算、观望', t: 'sw' }, { k: 'samekey', n: '买卖同键', t: 'sw', if: v => v.simple }, { k: 'openstep', n: '开盘买卖', s: '每根先给开盘价，再走完', t: 'sw', if: v => !open && !board && !zt && (!v.tf || v.tf !== 'm') }, { k: 'back', n: '允许回退K线', s: '空仓时可退一根', t: 'sw' }, { k: 'skip', n: '买卖后自动走一根', t: 'sw' }, { k: 'pushmode', n: '推进方式', t: 'seg', d: 'src', o: [['src', '按源K线'], ['sel', '按选中周期']] }, { k: 'pflat', n: '空仓时一次走几根', s: '日线(分时)下是走几天', t: 'num', d: 1, min: 1 }, { k: 'phold', n: '持仓时一次走几根', t: 'num', d: 1, min: 1 }, { k: 'autoflat', n: '结束时自动平仓', t: 'sw' }, { k: 'thought', n: '结束后写心得', t: 'sw' }, { k: 'quick', n: '结束后直接下一局', t: 'sw' }); return L;
 }
 function fieldsB(e, v) {
   const k = { blind: 'A', zt: 'A', index: 'I', fut: 'F', hk: 'H', us: 'U', cb: 'C', etf: 'E' }[e], L = [], p = (...x) => L.push(...x), nd = { blind: 150, zt: 50, index: 150, fut: 50, hk: 150, us: 150, cb: 50, etf: 150 }[e] || 150, A = k === 'A' || !k;
@@ -44,7 +59,7 @@ Q.setup = async (mode, e, kind, pre) => {
   return Q.modal(nm, '<p class="sub cfd">' + esc((mode === 'A' ? DESC[e] : BD[e]) || '自己选品种和区间') + '。' + (mode === 'A' && HOW[e] ? HOW[e] + '。' : '') + (mode === 'A' ? 'A 账户规则' : 'B 整仓规则') + '</p><div id="cf"></div>', [['恢复默认', m => { delete Q.S.cfg[key]; for (const k in v) delete v[k]; Q.form($('#cf', m), F, v); }], ['开始训练', go, 'p']], { cls: 'setup', init: m => Q.form($('#cf', m), F, v) }); };
 
 const tier = (b, i) => { const k = b < 15000 ? 0 : b < 30000 ? 1 : b < 60000 ? 2 : b < 1e5 ? 3 : b < 3e5 ? 4 : b < 1e6 ? 5 : b < 1e7 ? 6 : b < 1e8 ? 7 : b < 5e8 ? 8 : 9; return i ? k : ['小散户', '老股民', '短线客', '波段手', '大户', '牛散', '游资', '庄家', '机构', '传奇'][k]; };
-Q.hm = { SHORT, DESC, BD, AK, BK, tier };
+Q.hm = { SHORT, DESC, BD, AK, GR, BK, tier };
 Q.accDlg = accDlg; async function accDlg() {
   const m = Q.S.mode, L = Q.B.accounts.filter(a => a.mode === m), cur = Q.acc(m), up = async r => { Q.B.accounts = r.accounts; Q.render(); }; const x = await Q.modal('账户', L.map(a => { const d = JSON.parse(a.data || '{}'); return '<div class="f"><label>' + esc(a.name) + (a.id === cur.id ? ' <span class="pill">当前</span>' : '') + '<small>' + num(a.bal) + ' · 初始 ' + num(a.init, 0) + (d.plan ? ' · 计划：' + esc(d.plan) : '') + (+d.goal ? ' · 目标 ' + d.goal + ' 倍' : '') + '</small></label><button class="btn s" data-i="' + a.id + '" data-w="use">使用</button><button class="btn s" data-i="' + a.id + '" data-w="set">改</button><button class="btn s" data-i="' + a.id + '" data-w="reset">重置</button>' + (L.length > 1 ? '<button class="btn s danger" data-i="' + a.id + '" data-w="del">删</button>' : '') + '</div>'; }).join(''), [['新建账户', 'new', 'p']], { init(d, end) { d.addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b) end([b.dataset.w, +b.dataset.i]); }); } }); if (!x) return;
   if (x === 'new') { const v = { name: '账户' + (L.length + 1), init: 10000 }; if (await dlgForm('新建账户', [{ k: 'name', n: '名称', max: 20 }, { k: 'init', n: '初始资金', t: 'num' }], v)) await up(await api('acc', { act: 'new', mode: m, name: v.name, init: v.init })); return; } const [w, id] = x, a = L.find(z => z.id === id), d = JSON.parse(a.data || '{}');

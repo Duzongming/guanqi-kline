@@ -77,6 +77,26 @@ class T(unittest.TestCase):
             z, c, x = s(*a)
             self.assertIs(Q._duan(z, c, 17), w)
 
+    def test_st_limit(self):
+        m = dict(kind='A', name='*ST甲', board='主板', code='600000')
+        self.assertEqual(D.limit_pct(m, 20260703, 999, True), .05); self.assertEqual(D.limit_pct(m, 20260706, 999, True), .10)
+
+    def test_span(self):
+        from gq import pick as P
+        with self.assertRaises(P.NoPick):
+            P.span({'from': '1998-01', 'to': '1999-12'})
+        self.assertEqual(P.span({'from': '2005-01', 'to': '2006-12'}), (20050100, 20061231))
+
+    def test_rest(self):
+        """触板或走到一半以后，剩下那段的高低不含已经走过的。"""
+        from gq import rounds as Z
+        r = Z.Round(); r.rows = [dict(p=[10, 11, 9.5, 11], l=[11, 9])]; r.i = 0; r.mins = {0: [[9.5, 1], [10.2, 1], [11, 1], [10.8, 1], [11, 1]]}; r.book = O(price=11)
+        for u, w in (('touch', [11, 11, 10.8, 11]), (1, [11, 11, 10.2, 11]), (0, [10, 11, 9.5, 11]), (Z.FULL, [10, 11, 9.5, 11])):
+            r.sub = u
+            self.assertEqual(r._rest(), w, u)
+        r.sub, r.mins = 'touch', {0: []}
+        self.assertEqual(r._rest(), [11, 11, 11, 11])
+
     def test_aubook(self):
         way = [[k, 10 + k * .05, 0, 1000 + k * 100, 50] for k in range(10)] + [[9.5, 10.5, 0, 2100, 50]]
         a = way + [[10, 10.6, 60000, 60000, 50]]

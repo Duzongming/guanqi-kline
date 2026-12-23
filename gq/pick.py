@@ -1,5 +1,5 @@
 """选题：从本机清单随机抽一只，再在它的全部历史里找符合场景的起点。没有统一标准的数字写在 RULES，可在设置里改。"""
-import random, time, bisect, datetime as dt
+import random, time, bisect, itertools, datetime as dt
 from . import data as D, spots
 
 RULES = dict(leg=0.20, first=10, hot_high=60, hot_ups=2, hot_days=20, demon=4, demon_days=10, fish=0.20, fish_days=20,
@@ -7,6 +7,10 @@ RULES = dict(leg=0.20, first=10, hot_high=60, hot_ups=2, hot_days=20, demon=4, d
 R = random.SystemRandom()
 AUC = ('qiang', 'rzq')           # 起点是信号当天的开盘：x 是前一天，条件只看到 x+1 的 9:25
 MARKET = ('fanbao', 'dragon', 'daban') + AUC
+
+
+OPEN = AUC + ('erban', 'fanhe')   # 停在信号当天开盘的
+STOCK = MARKET + ('ultra', 'erban', 'fanhe', 'zhaban', 'hui', 'tupo', 'cai', 'di', 'chaodi', 'gao', 'heng', 'xin', 'zuot')      # 只有A股，只走日线或分时
 
 
 class NoPick(Exception):
@@ -45,6 +49,69 @@ def leg(p, a, b, sign):
             if p[x] / m - 1 <= -RULES['leg']:
                 return True
     return False
+
+
+def vol(s, a, b):
+    return sum(z.v for z in s.bars[a:b]) / (b - a)
+
+
+def shou(s, x):
+    """首板：涨停，前 10 天没有涨停。"""
+    return D.is_up(s, x) and not any(D.is_up(s, y) for y in range(max(1, x - 10), x))
+
+
+def zhaban(s, x):
+    l = s.limit[x]
+    return bool(l) and s.bars[x].h >= l[0] - 1e-6 and not D.is_up(s, x)
+
+
+def tupo(s, p, x):
+    """放量创 60 日新高，前 10 天没有新高。"""
+    if x < 61 or p[x] < p[x - 1] * 1.03:
+        return False
+    h = max(p[x - 60:x])
+    return p[x] > h and max(p[x - 10:x]) < h and s.bars[x].v >= 1.8 * vol(s, x - 5, x)
+
+
+def hui(s, p, x):
+    """龙回头：10 天涨过 40%，见顶 3 天以上，回落 15%～35%，量缩到一半以下。"""
+    if x < 24:
+        return False
+    h = max(p[x - 12:x + 1])
+    if not .65 <= p[x] / h <= .85:
+        return False
+    k = p.index(h, x - 12)
+    return x - k >= 3 and h >= 1.4 * min(p[k - 10:k]) and s.bars[x].v <= .5 * max(z.v for z in s.bars[k - 1:k + 2])
+
+
+def cai(s, p, x):
+    """上升趋势里缩量回踩 20 日线。"""
+    if x < 25:
+        return False
+    m = sum(p[x - 19:x + 1]) / 20
+    return .98 <= p[x] / m <= 1.02 and p[x] < p[x - 1] and m >= 1.02 * sum(p[x - 24:x - 4]) / 20 and max(p[x - 15:x]) >= 1.08 * p[x] and s.bars[x].v <= .6 * vol(s, x - 20, x)
+
+
+def gao(s, p, x):
+    """高位放量长阴。"""
+    b = s.bars[x]
+    if x < 21 or p[x] > p[x - 1] * .94 or b.c >= b.o:
+        return False
+    return p[x - 1] >= 1.3 * min(p[x - 20:x]) and p[x - 1] >= .93 * max(p[x - 20:x]) and b.v >= 1.5 * vol(s, x - 6, x - 1)
+
+
+def di(s, p, x):
+    """低位突然放量上涨。"""
+    if x < 121 or p[x] < p[x - 1] * 1.04 or s.bars[x].v < 3 * vol(s, x - 20, x):
+        return False
+    q = p[x - 120:x]
+    return p[x] <= 1.25 * min(q) and p[x] <= .7 * max(q)
+
+
+def listed(s):
+    """第一根是不是上市那天：本机日线只有后面几年，老股票的第一根不算。"""
+    d, y = s.bars[0].date, D.profile(s.meta['id']).get('ss') or 0
+    return abs(d - y) < 8 if y > 19000000 else d > 20211001
 
 
 def fanbao(s, x, k):
@@ -92,6 +159,9 @@ def book_ok(entry, i, date, prev, cfg):
     return bool(m) and a[-1][1] > m[0][1] and a[-1][3] > m[0][3] and a[-1][4] >= 0
 
 
+SHAPE = dict(hui=hui, tupo=tupo, cai=cai, di=di, gao=gao)
+
+
 def ok(entry, s, x, n, cfg, p):
     """entry 的条件在第 x 根是否成立（x 就是开局时最后可见的一根）。"""
     if entry == 'zt':
@@ -136,6 +206,23 @@ def ok(entry, s, x, n, cfg, p):
         return ok('touch', s, x, n, cfg, p) and (not k or (u >= 3 if k == 3 else u == k))
     if entry in AUC:
         return (entry == 'qiang' or weak(s, x)) and auct_ok(entry, s, x + 1, cfg)
+    if entry in ('erban', 'fanhe'):                      # 停在第二天开盘：昨天涨停，今天没有开在涨跌停上
+        l, o = s.limit[x + 1], s.bars[x + 1].o
+        if not l or not l[1] + 1e-6 < o < l[0] - 1e-6:
+            return False
+        return shou(s, x) if entry == 'erban' else D.is_up(s, x) and o / s.ref[x + 1] - 1 <= -float(cfg.get('low') or 2) / 100 + 1e-9
+    if entry == 'zhaban':
+        return zhaban(s, x)
+    if entry in SHAPE:
+        return SHAPE[entry](s, p, x)
+    if entry == 'chaodi':
+        return x > 20 and p[x] <= min(p[x - 20:x]) and p[x] <= .75 * max(p[x - 20:x])
+    if entry == 'heng':
+        return x > 40 and max(p[x - 40:x + 1]) <= 1.15 * min(p[x - 40:x + 1]) and vol(s, x - 9, x + 1) <= .8 * vol(s, x - 40, x - 9)
+    if entry == 'xin':
+        return x <= 150 and listed(s)
+    if entry == 'zuot':                                  # 近 10 天平均振幅 4% 以上，当天没封涨跌停
+        return x > 10 and not D.is_up(s, x) and not D.is_down(s, x) and all(s.ref[x - 9:x + 1]) and sum((s.bars[y].h - s.bars[y].l) / s.ref[y] for y in range(x - 9, x + 1)) >= .4
     if entry == 'ultra':                                 # 近 10 天有过涨停、5 日均换手 5% 以上
         return x > 10 and any(D.is_up(s, y) for y in range(x - 9, x + 1)) and all(s.shares[x - 4:x + 1]) and sum(s.bars[y].v / s.shares[y] for y in range(x - 4, x + 1)) / 5 >= .05
     if entry == 'hot':
@@ -159,6 +246,8 @@ def span(cfg):
         a = max(a, int(str(cfg['from']).replace('-', '')[:6]) * 100)
     if cfg.get('to'):
         b = min(b, int(str(cfg['to']).replace('-', '')[:6]) * 100 + 31)
+    if b < 20000201:
+        raise NoPick('行情从 2000 年开始，请把结束时间选晚一些')
     if a > b:
         raise NoPick('起始时间晚于结束时间')
     return a, b
@@ -190,14 +279,21 @@ def market(entry, n, cfg, a, b, minpre, want, secs=20):
     R.shuffle(C)
     t0, err = time.time(), None
 
+    def room(z):                                         # 选了难度：先用本机日线看后面有没有那段行情，免得白查竞价
+        s = D.series(z[0], False)
+        x = bisect.bisect_left([b.date for b in s.bars], z[1]) - 1
+        return x >= 0 and x + n < len(s.bars) and leg(adj(s), x, x + n, want)
+
     def good():                                          # 竞价要联网取：一批一批并行查，够强的才去读日线
         if entry not in AUC:
             yield from C[:3000]
             return
-        for k in range(0, len(C), 16):
-            if time.time() - t0 > secs:
+        it = C if want is None else (z for z in C if room(z))
+        it = iter(it)
+        while time.time() - t0 < secs:
+            q = list(itertools.islice(it, 16))
+            if not q:
                 return
-            q = C[k:k + 16]
             for z, w in zip(q, D._pool.map(lambda z: book_ok(entry, *z, cfg), q)):
                 if w:
                     yield z
@@ -244,7 +340,7 @@ def whole(s, x):
     return (f, y) if y < len(f.bars) and f.bars[y].date == s.bars[x].date else (s, x)
 
 
-def pick(kind, entry, n, cfg, tries=25):
+def pick(kind, entry, n, cfg, tries=100):
     """返回 (Series, x)。x 之后至少还有 n 根，之前至少 60 根。"""
     a, b = span(cfg)
     ids = [cfg['sid']] if cfg.get('sid') else pool(kind, cfg)
@@ -255,6 +351,11 @@ def pick(kind, entry, n, cfg, tries=25):
     minpre = int(cfg.get('minpre') or 60)
     if entry in MARKET:
         return market(entry, n, cfg, a, b, minpre, want)
+    if entry == 'xin' and not cfg.get('sid'):            # 先按上市日期挑，免得大多抽到老股票
+        lo = a - 10000
+        ids = [i for i in ids if lo <= (D.profile(i).get('ss') or 0) <= b] or ids
+    if entry in OPEN:
+        a = max(a, 20180101)                             # 更早的没有竞价
     err, t0 = None, time.time()
     if a >= LOCAL and kind in 'AE':                      # 只读本机文件，可以多试几只
         tries = 200
