@@ -856,7 +856,30 @@ def _open():
         webbrowser.open('http://127.0.0.1:%d/' % PORT)
 
 
+def job(limit=900):
+    """电脑上的计划任务用（main.py --job）：不开界面，把到点的竞价、日线取完就退出。
+    程序已经开着就什么也不做，它自己会到点取。"""
+    import socket
+    with socket.socket() as k:
+        if k.connect_ex(('127.0.0.1', PORT)) == 0:
+            print('观棋K线开着，它自己会到点下载')
+            return 0
+    db.con()
+    fetch.start()
+    end = time.time() + 300
+    while not fetch.st['ok'] and fetch.st.get('run') and time.time() < end:
+        time.sleep(.5)
+    if not fetch.st['ok']:
+        print('行情还没准备好：', fetch.st.get('err') or fetch.st.get('t'))
+        return 1
+    auc.once(limit)
+    print('竞价到', (auc.dates() or ['-'])[0], '日线到', upd.ends(), auc.st['err'] or upd._st['err'] or '')
+    return 0
+
+
 def main():
+    if '--job' in sys.argv:
+        return job()
     db.con()
     pick.RULES.update(db.kv('rules', {}))
     try:

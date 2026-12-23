@@ -28,9 +28,13 @@ def main():
     h = os.environ.setdefault('GQ_HOME', home())
     os.makedirs(os.path.join(h, 'data'), exist_ok=True)
     os.environ['GQ_DESK'] = '1'
+    job = '--job' in sys.argv                                         # 计划任务叫起来的：不开窗口，取完就退出
     if sys.stdout is None or getattr(sys, 'frozen', False):           # 窗口程序没有控制台，日志写文件，每次启动重写
-        sys.stdout = sys.stderr = open(os.path.join(h, '运行日志.txt'), 'w', encoding='utf-8', buffering=1)
-    print('观棋K线', VERSION, sys.platform)
+        sys.stdout = sys.stderr = open(os.path.join(h, '自动下载日志.txt' if job else '运行日志.txt'), 'a' if job else 'w', encoding='utf-8', buffering=1)
+    print('观棋K线', VERSION, sys.platform, time.strftime('%Y-%m-%d %H:%M:%S') if job else '')
+    if job:
+        from gq import server
+        return server.job()
     port = int(os.environ.get('GQ_PORT') or 8720)
     if not alive(port):                                               # 已经开着一个就只再开个窗口
         from gq import server
