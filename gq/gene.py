@@ -81,4 +81,4 @@ def blind(i, d):
 def brief(i, d):
     """盯盘表上用的一行。"""
     r = gene(i, d)
-    return r and {k: r[k] for k in ('all', 'y', 'mx', 'mxa', 'top', 'lead', 'hot', 'rec')}
+    return r and {k: r[k] for k in ('all', 'y', 'mx', 'mxa', 'top', 'lead', 'hot', 'rec', 'since')}

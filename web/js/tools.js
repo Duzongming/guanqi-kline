@@ -36,7 +36,7 @@ function aufig(h, d) {
     if (k >= 0) {
       const z = a[k]; x.strokeStyle = TX; x.lineWidth = 1; x.setLineDash([2, 2]); line(px5(X(z[0])), T, px5(X(z[0])), by); line(0, px5(Y(z[1])), W - R, px5(Y(z[1]))); x.setLineDash([]);
       s = [[tm(z[0]), FG], [pr(z[1]) + ' ' + sg(pc(z[1])), z[1] >= d.ref ? UP : DN], ['能成交 ' + shou(mv(z)), FG]]; if (z[4]) s.push([(z[4] > 0 ? '剩买 ' : '剩卖 ') + shou(Math.abs(z[4])), z[4] > 0 ? UP : DN]); s.push([wan(z[1] * mv(z)), TX]);
-    } else { s = [['竞价 ' + sg(pc(e[1])), e[1] >= d.ref ? UP : DN], [wan(e[1] * ev), FG], ['占昨天 ' + (ev / d.prev * 100).toFixed(1) + '%', FG]]; if (e[4]) s.push([(e[4] < 0 ? '剩卖单 ' : '剩买单 ') + rest(Math.abs(e[4]) / (ev || 1) * 100), e[4] < 0 ? DN : UP]); }
+    } else { s = [['竞价 ' + sg(pc(e[1])), e[1] >= d.ref ? UP : DN], [wan(e[1] * ev), FG], ['占前一天 ' + (ev / d.prev * 100).toFixed(1) + '%', FG]]; if (e[4]) s.push([(e[4] < 0 ? '剩卖单 ' : '剩买单 ') + rest(Math.abs(e[4]) / (ev || 1) * 100), e[4] < 0 ? DN : UP]); }
     x.font = '600 12.5px sans-serif'; let px = 2; for (const [t, q] of s) { const w = x.measureText(t).width; if (px + w > W) break; x.fillStyle = q; x.fillText(t, px, 15); px += w + 11; }
   };
   const size = () => { const w = h.clientWidth, g = h.clientHeight, r = devicePixelRatio || 1; if (!w || !g || !c.isConnected || w === W && g === H) return; W = w; H = g; c.width = Math.round(w * r); c.height = Math.round(g * r); draw(cur); };
