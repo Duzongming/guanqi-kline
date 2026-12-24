@@ -79,27 +79,74 @@ def extra(key, k):
     return dict(n5=n[-5:], hot=hot, zha=sum(r['hit'] and not r['n'] for r in t), ret=round(sum(p) / len(p), 4) if p else None, pn=len(p))
 
 
+_hi = {}
+
+
+def past(k):
+    """近一年当过龙头的 → {id: 最高几连板}：做到过 3 板以上，并且当过全市场最高板或 3 天以上行业领头（和辨识度「高」同一个标准）。只查涨停档案，不读日线。"""
+    from . import gene
+    ds, top, lead, mx = tide.market()[0], set(), {}, {}
+    for d in ds[:k + 1][-260:]:
+        if d <= ds[k] - 10000:
+            continue
+        if d not in _hi:
+            _hi[d] = {r['i']: r['n'] for r in tide.day(d)['L'] if r['n'] > 2}
+        for i, n in _hi[d].items():
+            mx[i] = max(mx.get(i, 0), n)
+        a, b = gene.marks(d)
+        top |= a
+        for i in b:
+            lead[i] = lead.get(i, 0) + 1
+    return {i: n for i, n in mx.items() if i in top or lead.get(i, 0) > 2}
+
+
+GP = ('高度', '主线', '人气和资金', '负反馈')
+
+
 def leaders(k, G=None):
-    """第 k 天收盘后，第二天 9:25 该盯谁 → [(行, [角色], [为什么], 这条线的名字 key)]：最高板、几条主线领头的、刚断板的高位股。只用到当天。"""
+    """第 k 天收盘后，第二天 9:25 该盯谁 → [(行, [角色], [为什么], [这条线的 key], 第几组)]，按 GP 四组排。只用到当天。
+    高度：最高板、其他连板；主线：各条线领头的、线里成交最大的；人气和资金：成交额最大、龙虎榜净买最多、近一年的老龙头；负反馈：断板、连板后炸板、高位大跌。"""
     ds = tide.market()[0]
     y = tide.day(ds[k])['L']
     G = G if G is not None else group(y, ds[k])
-    out = {}
+    out, at = {}, {r['i']: key for key, _, v in G if key for r in v}
 
-    def add(r, role, why, key=''):
-        o = out.setdefault(r['i'], (r, [], [], [key]))
+    def add(p, r, role, why, key=''):
+        o = out.setdefault(r['i'], (r, [], [], [key or at.get(r['i'], '')], p))
         o[1].append(role)
         o[2].append(why)
-        o[3][0] = o[3][0] or key
     up = sorted((r for r in y if r['n']), key=lambda r: (-r['n'], -r['amt'], r['i']))
-    if up and up[0]['n'] > 1:
-        for r in [r for r in up if r['n'] == up[0]['n']][:2]:
-            add(r, '最高板', '全市场最高 %d 板，看高度还能不能往上走' % r['n'])
-    for key, n, v in [g for g in G if g[0]][:4]:
-        add(v[0], '领头', '#涨停 %d 只，它领头，看这条线还热不热' % len(v), key)
-    for r in [r for r in tide.kings(k) if not r['n']][:1]:
-        add(r, '断板', '昨天最高的 %d 板今天断了，看高位还有没有人接' % r['p'])
-    return list(out.values())
+    top = up[0]['n'] if up else 0
+    if top > 1:
+        for r in [r for r in up if r['n'] == top][:3]:
+            add(0, r, '最高板', '全市场最高 %d 板，看高度还能不能往上走' % top)
+        for r in [r for r in up if 1 < r['n'] < top][:5]:
+            add(0, r, '连板', '%d 板%s，看能不能再进一板' % (r['n'], '，今天一字没怎么换手' if r['yz'] else ''))
+    T = [g for g in G if g[0]][:6]
+    for key, n, v in T:
+        add(1, v[0], '领头', '#涨停 %d 只，它领头，看这条线还热不热' % len(v), key)
+    for key, n, v in T[:4]:
+        r = max(v, key=lambda r: r['amt'])
+        if len(v) >= 5 and r is not v[0]:
+            add(1, r, '中军', '#里成交最大，%.1f 亿，看大资金还在不在' % r['amt'], key)
+    for r in sorted(up, key=lambda r: -r['amt'])[:3]:
+        add(2, r, '成交最大', '今天涨停股里成交额排前三，%.1f 亿' % r['amt'])
+    N = sorted(((v[0], i) for i, v in nets([r['i'] for r in up], ds[k]).items() if v and v[0] > 0 and v[1] == 1), reverse=True)[:3]
+    R = {r['i']: r for r in y}
+    for v, i in N:
+        add(2, R[i], '龙虎榜', '龙虎榜净买 %.2f 亿，今天涨停股里排前三' % (v / 1e8))
+    old = past(k)
+    for r in [r for r in sorted(up, key=lambda r: -r['amt']) if r['n'] == 1 and r['i'] in old][:2]:
+        add(2, r, '老龙头', '近一年做到过 %d 连板，今天重新首板，看资金认不认' % old[r['i']])
+    K = tide.kings(k)
+    for r in [r for r in K if not r['n']][:2]:
+        add(3, r, '断板', '昨天最高的 %d 板今天断了，看高位还有没有人接' % r['p'])
+    B = sorted((r for r in y if r['p'] > 1 and not r['n'] and r['i'] not in out), key=lambda r: (-r['p'], -r['amt'], r['i']))
+    for r in [r for r in B if r['hit']][:2]:
+        add(3, r, '炸板', '昨天 %d 板，今天冲到涨停没封住，看能不能反包' % r['p'])
+    for r in sorted((r for r in B if r['chg'] <= -.07 and r['i'] not in out), key=lambda r: r['chg'])[:2]:
+        add(3, r, '大跌', '昨天 %d 板，今天跌 %.1f%%，看恐慌还在不在扩散' % (r['p'], -r['chg'] * 100))
+    return sorted(out.values(), key=lambda o: o[4])
 
 
 def sheet(k):
@@ -107,8 +154,9 @@ def sheet(k):
     from . import gene, hope
     ds, U = tide.market()[0], D.universe()
     nm = lambda c: c[2:] if c[:2] == 'g:' else inds()[1].get(c, '')
-    c = tide.cycle(k)
-    return dict(d0=ds[k], cyc=c and dict(c=c[0], f=tide.facts().get(c[0])), mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], g=gene.brief(r['i'], ds[k]), role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=hope.expect(r, k)) for r, a, y, c in leaders(k)])
+    c, L = tide.cycle(k), leaders(k)
+    seals([x[0]['i'] for x in L if x[0]['n']], ds[k])          # 一起取，比一只只快
+    return dict(d0=ds[k], cyc=c and dict(c=c[0], f=tide.facts().get(c[0])), mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], g=gene.brief(r['i'], ds[k]), role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=hope.expect(r, k), p=GP[p]) for r, a, y, c, p in L])
 
 
 def mine(p, plans):

@@ -73,6 +73,23 @@ class Trade(unittest.TestCase):
         self.assertAlmostEqual(sum(x[2] or 0 for x in b['why']), b['s'], 3)
         self.assertIsNone(hope.expect(dict(r, n=0), -4))
 
+    def test_leaders(self):
+        """盯谁：连板、炸板、大跌、龙虎榜都挑得到，一只只出现一次，三天累计的榜不算。"""
+        from unittest import mock
+        from gq import wind
+        def r(i, n=0, p=0, hit=0, chg=0., amt=1.):
+            return dict(i=i, n=n, p=p, hit=hit, chg=chg, amt=amt, yz=0, t=5)
+        y = [r('a', 4, 3), r('b', 2, 1), r('c', 1, amt=9), r('d', 1), r('e', 0, 3, 1, .02), r('f', 0, 2, 0, -.09), r('g', 0, 5)]
+        with mock.patch.object(wind.tide, 'market', lambda: ([20240102], [])), mock.patch.object(wind.tide, 'day', lambda d: dict(L=y)), mock.patch.object(wind.tide, 'kings', lambda k: [y[6]]), \
+                mock.patch.object(wind, 'nets', lambda ids, d: {'d': [2e8, 1], 'b': [9e8, 3], 'c': None}), mock.patch.object(wind, 'past', lambda k: {}):
+            L = wind.leaders(0, [('g:x', 'x', [y[0], y[2]])])
+        R = {x[0]['i']: (wind.GP[x[4]], x[1]) for x in L}
+        self.assertEqual(len(R), len(L))
+        self.assertEqual(R['a'], ('高度', ['最高板', '领头', '成交最大']))
+        self.assertNotIn('龙虎榜', R['b'][1])
+        self.assertIn('龙虎榜', R['d'][1])
+        self.assertEqual([R[k] for k in 'gef'], [('负反馈', ['断板']), ('负反馈', ['炸板']), ('负反馈', ['大跌'])])
+
     def test_tier(self):
         """三档：正好压线算符合；没有同类统计就不分档。"""
         e = dict(lo=-.01, hi=.04)

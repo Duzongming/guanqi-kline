@@ -7,7 +7,7 @@ import statistics as S
 
 from . import data as D, gene, tide, wind
 
-_m, _ex = [None], {}
+_m, _ex, _gp = [None], {}, [None, None]
 # 界面上的一条 = 几个条件合起来
 PART = [('mood', '大盘和情绪', ('周期', '上证', '昨涨停')), ('hot', '题材强度', ('题材只数', '题材昨涨停')), ('turn', '题材轮动', ('题材热',)), ('rank', '龙头和辨识度', ('领头', '辨识度')),
         ('seal', '封板时间、分歧', ('时间', '开板')), ('kind', '板型', ('板型', '20cm')), ('vol', '量能', ('比昨量', '天量')), ('press', '前高和均线', ('60高', '均线')), ('run', '10 天涨幅', ('10天',)), ('lhb', '龙虎榜', ('龙虎榜',))]
@@ -51,7 +51,9 @@ def shape(i, d):
 def line(r, k):
     """它在哪条线上 → (那条线涨停几只, 之前连着热几天, 那条线昨天涨停的今天平均, 是不是领头)"""
     ds = tide.market()[0]
-    for key, _, v in wind.group(tide.day(ds[k])['L'], ds[k]):
+    if _gp[0] != k:
+        _gp[:] = k, wind.group(tide.day(ds[k])['L'], ds[k])
+    for key, _, v in _gp[1]:
         if any(x['i'] == r['i'] for x in v):
             if not key:
                 return 0, 0, None, 0

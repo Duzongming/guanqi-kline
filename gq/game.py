@@ -229,7 +229,9 @@ def mates(g, t, x):
 
 def eye(g, k):
     """明早 9:25 盯谁（代号）。"""
-    return dict(mass=tide.mass(k), L=[dict(n=lab(g, r['i']), b=r['n'], role=a, why=[w.replace('#', '「%s」' % glab(g, c[0])) for w in y], line=glab(g, c[0]) if c[0] else '', g=gene.brief(r['i'], tide.market()[0][k]), e=hope.expect(r, k, True)) for r, a, y, c in wind.leaders(k)])
+    L = wind.leaders(k)
+    wind.seals([x[0]['i'] for x in L if x[0]['n']], tide.market()[0][k])
+    return dict(mass=tide.mass(k), L=[dict(n=lab(g, r['i']), b=r['n'], role=a, why=[w.replace('#', '「%s」' % glab(g, c[0])) for w in y], line=glab(g, c[0]) if c[0] else '', g=gene.brief(r['i'], tide.market()[0][k]), e=hope.expect(r, k, True), p=wind.GP[p]) for r, a, y, c, p in L])
 
 
 def rule(g, t):
