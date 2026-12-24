@@ -3,7 +3,7 @@
 import concurrent.futures as cf
 import datetime as dt
 import json, os, struct, threading, time, zlib
-from . import data as D, tdx, upd
+from . import data as D, lhb, tdx, upd
 
 ON = True                                                # 手机的定时任务自己来调，见 android 的 app.py
 KEEP = 10 if os.environ.get('GQ_APP') else 20            # 留几天；更早的用到时再单只取
@@ -304,6 +304,7 @@ def loop():
     while True:
         try:
             tick()
+            lhb.tick()                                   # 晚上六点半以后补当天的龙虎榜
         except Exception as e:
             print('自动下载：', e)
         time.sleep(10)

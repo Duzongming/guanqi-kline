@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -210,6 +210,20 @@ def aucvol(a):
         ds, sid = [r.dates[y] if 0 <= y <= r.i else None for y in ys], r.sid
     m = D.auction_vols(sid, [d for d in ds if d])
     return dict(v=[m.get(d) for d in ds])
+
+
+@api('lhb')
+def lhbs(a):
+    """龙虎榜。训练中按局给，只给已经走完的日子：没走完的那天，榜还没公布。公开的图按日期给。"""
+    if a.get('sid'):
+        f, t = I(a, 'from'), I(a, 'to')
+        return dict(d={d: lhb.view(L) for d, L in lhb.of(a['sid'], t).items() if f <= d <= t} if D.universe().get(a['sid'], {}).get('kind') in ('A', 'C') else {})
+    r = rnd(a)
+    with r.lock:
+        n, ds = r.shut(I(a, 'have'))
+        i, hid = r.sid, bool(r.entry == 'naked' or r.cfg.get('mult')) and not r.done
+    m = lhb.of(i, max(ds)) if ds and r.kind in 'AC' else {}
+    return dict(n=n, v={ds[d]: lhb.view(m[d], hid) for d in sorted(m) if d in ds})
 
 
 @api('sides')
@@ -679,6 +693,8 @@ def guess_(a):
         return guess.new(I(a, 'days'), a.get('pool'))
     if act == 'answer':
         return guess.answer(I(a, 'qid'), a.get('dir'), I(a, 'conf'))
+    if act == 'lhb':
+        return dict(v=guess.lhbs(I(a, 'qid')))
     return dict(stats=guess.clear() if act == 'clear' else guess.stats(), days=guess.DAYS, pools=list(guess.POOLS.items()))
 
 
@@ -734,6 +750,8 @@ def qz(a):
         q['fav'] = bool(a.get('fav'))
         quiz.put(I(a, 'qid'), q)
         return dict(ok=1)
+    if act == 'lhb':
+        return dict(v=quiz.lhbs(I(a, 'qid'), I(a, 'k')))
     if act == 'aucvol':
         return dict(v=quiz.aucvol(I(a, 'qid'), I(a, 'k'), [int(y) for y in (a.get('ys') or [])[:120]]))
     if act == 'list':

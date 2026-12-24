@@ -71,6 +71,16 @@ def answer(qid, way, conf):
     return dict(q, name=s.meta['name'], code=s.meta['code'], after=quiz.bars(q['sid'], a, x + AFT, x)[x - a + 1:], stats=stats())
 
 
+def lhbs(qid):
+    """题目图上的龙虎榜；没答之前只到最后一根。"""
+    r = db.one("select * from items where id=? and kind='guess'", qid)
+    if not r:
+        return {}
+    q = json.loads(r['data'])
+    s, x = _at(q)
+    return quiz.onbars(q['sid'], max(0, x - SHOW + 1), x + AFT if 'ok' in q else x)
+
+
 def _sum(L):
     n = len(L)
     return dict(n=n, win=sum(q['ok'] for q in L) / n, avg=sum(q['r'] * (1 if q['dir'] == 'up' else -1) for q in L) / n) if n else dict(n=0, win=None, avg=None)

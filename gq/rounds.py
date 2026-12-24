@@ -751,6 +751,12 @@ class Round:
         return [*p, v, amt, round(r['t'] * f, 2), cap, (1 if p[3] >= r['l'][0] - 1e-6 else 2 if p[3] <= r['l'][1] + 1e-6 else 0) if r['l'] and self.tf not in ('5', '60') else 0,
                 r['x'], r['h'], w[0], w[1], w[2], w[3], w[4], w[5] if self.mode == 'B' or self.known else 0, 0 if part else r['i'], self.dates[y] if d else 0, r.get('tm', 0), r['r'], round((r.get('k') or 1) / (self.k or 1), 6)]
 
+    def shut(self, have=0):
+        """已经收盘的日子 → (收盘的有几根, {日期: 那天最后一根是第几根})，从第 have 根起。龙虎榜收盘后才公布，只给这些天。"""
+        n = self.i + 1 if self.done or self.sub == FULL else self.i
+        end = len(self.dates)
+        return n, {self.dates[y]: y for y in range(max(0, have), n) if y + 1 >= end or self.dates[y + 1] != self.dates[y]}
+
     def view(self, have=0, full=False):
         kn = self.known
         last = len(self.rows) - 1 if self.done and full else self.i

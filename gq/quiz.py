@@ -1,6 +1,6 @@
 """练习册：用本机日线自动出题。图停在「信号当天」，四幅里只有一幅之后真的走出来。标准为自定，见 pick.RULES。"""
 import time, json
-from . import data as D, pick as P, db
+from . import data as D, lhb, pick as P, db
 from .engine import Reject
 
 R = P.R
@@ -385,6 +385,21 @@ def aucvol(qid, k, ys):
     ds = [s.bars[a + y].date if 0 <= y and a + y <= min(end, len(s.bars) - 1) else None for y in ys]
     m = D.auction_vols(i, [d for d in ds if d])
     return [m.get(d) for d in ds]
+
+
+def lhbs(qid, k):
+    """第 k 幅图上的龙虎榜 {第几根: 榜}。没揭晓只给到图上有的那根。"""
+    q = get(qid)
+    i, x = q['items'][int(k)]
+    au = q['kind'] in AUQ
+    a = max(0, x - au - SHOW + 1)
+    return onbars(i, a, x + AFT - 1 if q['done'] else x - au)
+
+
+def onbars(i, a, z):
+    s = D.series(i, False)
+    at = {s.bars[y].date: y - a for y in range(a, min(z, len(s.bars) - 1) + 1)}
+    return {at[d]: lhb.view(L) for d, L in lhb.of(i, max(at)).items() if d in at}
 
 
 def answer(qid, k, think=''):
