@@ -246,7 +246,11 @@ def winds(a):
         L = [i for i in (a.get('L') or [])[:24] if i in D.universe()]
         s, n = wind.seals(L, I(a, 'd')), wind.nets(L, I(a, 'd'))
         e = hope.many(L, I(a, 'd'))
-        return {i: dict(s=s[i], n=n[i] if i in n else 0, g=gene.gene(i, I(a, 'd')), e=e[i]) for i in L}
+        d1 = wind.after(I(a, 'd')) if tide.ready() else 0
+        q = wind.opened(d1) if d1 else None
+        return {i: dict(s=s[i], n=n[i] if i in n else 0, g=gene.gene(i, I(a, 'd')), e=e[i], r=q and wind.verdict(i, e[i], *q)) for i in L}
+    if a.get('act') == 'check':                          # 这天的预期第二天准不准，一天天要，界面好显示进度
+        return dict(r=hope.check(I(a, 'd')) if tide.ready() else None)
     if a.get('act') == 'gene':
         i = a.get('i')
         if i not in D.universe():

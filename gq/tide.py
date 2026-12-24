@@ -338,17 +338,6 @@ def opened(n, g):
     return r and dict(t=GATE[gate(g)], v=r) if r and r[0] >= 100 else None
 
 
-# 竞价量占前一天全天成交量的多少算小、算大：2019 年以来抽了 1157 个涨停股的次日竞价，取最小、最大的四分之一为界。首板、2 板、3 板以上
-AUV = {1: (.022, .06), 2: (.027, .085), 3: (.03, .09)}
-
-
-def expect(n, t, yz):
-    """这种涨停股第二天开盘的预期：历史上开得最低的四分之一算不及预期，最高的四分之一算超预期。
-    → {lo, hi 两条界线, v 竞价量两条界线, T [不及, 符合, 超]，每档 [多少次, 又涨停, 能买到的开盘买到收盘, 赚的占比]}；不到 100 次的不给。"""
-    r = _facts()[4].get((min(n, 4), 'yz' if yz else turn(t))) if n else None
-    return r and dict(r, v=AUV[min(n, 3)])
-
-
 def tier(e, g):
     """开盘涨跌 g 落在哪一档：0 不及，1 符合，2 超"""
     return None if not e else 0 if g < e['lo'] - 1e-9 else 2 if g > e['hi'] + 1e-9 else 1

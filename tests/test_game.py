@@ -86,14 +86,35 @@ class Trade(unittest.TestCase):
             return dict(i=i, n=n, p=p, hit=hit, chg=chg, amt=amt, yz=0, t=5)
         y = [r('a', 4, 3), r('b', 2, 1), r('c', 1, amt=9), r('d', 1), r('e', 0, 3, 1, .02), r('f', 0, 2, 0, -.09), r('g', 0, 5)]
         with mock.patch.object(wind.tide, 'market', lambda: ([20240102], [])), mock.patch.object(wind.tide, 'day', lambda d: dict(L=y)), mock.patch.object(wind.tide, 'kings', lambda k: [y[6]]), \
-                mock.patch.object(wind, 'nets', lambda ids, d: {'d': [2e8, 1], 'b': [9e8, 3], 'c': None}), mock.patch.object(wind, 'past', lambda k: {}):
+                mock.patch.object(wind, 'nets', lambda ids, d: {'d': [2e8, 1], 'b': [9e8, 3], 'c': None}), mock.patch.object(wind, 'past', lambda k: {'c': (4, 1, 0), 'd': (2, 0, 5), 'a': (4, 2, 0)}):
             L = wind.leaders(0, [('g:x', 'x', [y[0], y[2]])])
         R = {x[0]['i']: (wind.GP[x[4]], x[1]) for x in L}
         self.assertEqual(len(R), len(L))
-        self.assertEqual(R['a'], ('高度', ['最高板', '领头', '成交最大']))
+        self.assertEqual(R['a'], ('高度', ['最高板', '领头', '成交最大', '辨识度高']))
         self.assertNotIn('龙虎榜', R['b'][1])
+        self.assertIn('老龙头', R['c'][1])
+        self.assertIn('辨识度高', R['d'][1])
         self.assertIn('龙虎榜', R['d'][1])
         self.assertEqual([R[k] for k in 'gef'], [('负反馈', ['断板']), ('负反馈', ['炸板']), ('负反馈', ['大跌'])])
+
+    def test_judge(self):
+        """第二天对照：竞价优先、没竞价用开盘价、一字板的竞价量界线单独一档；没有下一天的不给。"""
+        from unittest import mock
+        from gq import wind, hope, auc
+        e = dict(lo=.01, hi=.05, v=[.02, .06])
+        Y = [dict(i='b', gap=.02, chg=.1, n=2)]
+        with mock.patch.object(wind.tide, 'market', lambda: ([20240102, 20240103], [])), mock.patch.object(wind.tide, 'day', lambda d: dict(L=Y)), \
+                mock.patch.object(auc, 'index', lambda d: dict(ix=dict(a=[0, 0, 10.6, 700, 0, 10., 10000, 0]))), mock.patch.object(auc, 'dates', lambda: [20240104]):
+            q = wind.opened(20240103)
+            a, b, c = [wind.verdict(i, e, *q) for i in 'abc']
+            self.assertEqual((a['t'], a['vt'], a['c']), (2, 2, None))
+            self.assertEqual((b['t'], b['vt'], b['b']), (1, None, 2))
+            self.assertEqual((c['g'], c['t']), (None, None))
+            self.assertEqual([wind.after(d) for d in (20240102, 20240103, 20240104)], [20240103, 20240104, 0])
+            self.assertIsNone(hope.check(20240103))
+        z = lambda yz, n, t: hope.vol(dict(yz=yz, n=n, t=t))
+        self.assertGreater(z(1, 1, 1)[0], z(0, 1, 1)[1])
+        self.assertGreater(z(0, 2, 5)[0], z(0, 1, 5)[0])
 
     def test_tier(self):
         """三档：正好压线算符合；没有同类统计就不分档。"""

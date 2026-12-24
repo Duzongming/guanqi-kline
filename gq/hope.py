@@ -14,6 +14,17 @@ PART = [('mood', '大盘和情绪', ('周期', '上证', '昨涨停')), ('hot', 
         ('seal', '封板和开板', ('时间', '开板')), ('kind', '板型', ('板型', '20cm')), ('vol', '量能', ('比昨量', '天量')), ('press', '前高和均线', ('60高', '均线')), ('run', '10 天涨幅', ('10天',)), ('lhb', '龙虎榜', ('龙虎榜',))]
 
 
+# 9:25 竞价量占前一天全天成交量的多少算小、算大：2021 年以来抽了 1440 个涨停股的次日竞价，取最小、最大的四分之一为界。
+# 前一天缩量的，这个比例天然就高，所以按换手分五档，一字板单独一档；连板的再乘一个倍数
+AUV = ((.023, .113), (.021, .074), (.022, .060), (.017, .043), (.020, .036))
+AUY, MUL, MUY = (.16, .66), 1.45, 1.55
+
+
+def vol(r):
+    a, m = (AUY, MUY) if r['yz'] else (AUV[tide.turn(r['t'])], MUL)
+    return [round(x * (m if r['n'] > 1 else 1), 3) for x in a]
+
+
 def model():
     if _m[0] is None:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hope.json'), encoding='utf-8') as f:
@@ -132,6 +143,42 @@ def many(ids, d, blind=False):
     return {i: expect(R.get(i), k, blind) for i in ids}
 
 
+def check(d):
+    """那天的预期，第二天准不准 → {d, n [落在三档各几只], up [各几只又涨停], o [不加减时落在三档各几只], e [加减后、不加减时离界线的误差]}；第二天还没收盘是 None。"""
+    ds = tide.market()[0]
+    k = bisect.bisect_left(ds, d)
+    if k + 1 >= len(ds) or ds[k] != d:
+        return None
+    key = 'hope1_%d' % d
+    out = D.cget(key)
+    if out:
+        return out
+    L = [r for r in tide.day(d)['L'] if r['n']]
+    S = wind.seals([r['i'] for r in L], d)
+    Y = {r['i']: r for r in tide.day(ds[k + 1])['L']}
+    n, up, o, e = [0] * 3, [0] * 3, [0] * 3, [0.0, 0.0]
+    pin = lambda y, lo, hi: max(.25 * (y - lo), -.75 * (y - lo)) + max(.75 * (y - hi), -.25 * (y - hi))
+    for r in L:
+        x, y = expect(r, k), Y.get(r['i'])
+        if not x or not y:
+            continue
+        t = tide.tier(x, y['gap'])
+        n[t] += 1
+        up[t] += y['n'] > 0
+        o[tide.tier(dict(lo=x['l0'], hi=x['h0']), y['gap'])] += 1
+        e[0] += pin(y['gap'], x['lo'], x['hi'])
+        e[1] += pin(y['gap'], x['l0'], x['h0'])
+    out = dict(d=d, n=n, up=up, o=o, e=[round(v, 5) for v in e])
+    if lhb_ok(d) and all(S.get(r['i']) or r['yz'] for r in L):    # 数据取全了才存
+        D.cput(key, out)
+    return out
+
+
+def lhb_ok(d):
+    from . import lhb
+    return lhb.whole() >= d
+
+
 def expect(r, k, blind=False):
     """→ {lo, hi 三档的两条界线, l0, h0 不看条件时的界线, s 一共调了多少, v 竞价量界线, T 每档历史结果, why [[名字, 说明, 调多少(没有数据是 None)]]}"""
     if not r or not r['n']:
@@ -153,7 +200,7 @@ def expect(r, k, blind=False):
     lo, hi = M['L'][a]
     fit = lambda x: round(max(-top, min(x, top)), 4)
     why = [[n, w[c] if c in w else '没有数据', round(sum(e.get(x, 0) for x in P), 4) if c in w else None] for c, n, P in PART if not (c == 'seal' and r['yz'])]
-    out = dict(lo=fit(min(lo + d, top - .01)), hi=fit(hi + d), l0=fit(min(lo, top - .01)), h0=fit(hi), s=round(d, 4), v=tide.AUV[min(r['n'], 3)], T=M['T'][a], why=why)
+    out = dict(lo=fit(min(lo + d, top - .01)), hi=fit(hi + d), l0=fit(min(lo, top - .01)), h0=fit(hi), s=round(d, 4), v=vol(r), T=M['T'][a], why=why)
     if 'lhb' in w and ('seal' in w or r['yz']):             # 还没取全的不记，下回再算
         if len(_ex) > 4000:
             _ex.clear()

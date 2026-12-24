@@ -83,29 +83,29 @@ _hi = {}
 
 
 def past(k):
-    """近一年当过龙头的 → {id: 最高几连板}：做到过 3 板以上，并且当过全市场最高板或 3 天以上行业领头（和辨识度「高」同一个标准）。只查涨停档案，不读日线。"""
+    """近一年辨识度高的 → {id: (最高几连板, 当过几天全市场最高板, 几天行业领头)}：当过最高板，或者 3 天以上行业领头。只查涨停档案，不读日线。"""
     from . import gene
-    ds, top, lead, mx = tide.market()[0], set(), {}, {}
+    ds, top, lead, mx = tide.market()[0], {}, {}, {}
     for d in ds[:k + 1][-260:]:
         if d <= ds[k] - 10000:
             continue
         if d not in _hi:
-            _hi[d] = {r['i']: r['n'] for r in tide.day(d)['L'] if r['n'] > 2}
+            _hi[d] = {r['i']: r['n'] for r in tide.day(d)['L'] if r['n']}
         for i, n in _hi[d].items():
             mx[i] = max(mx.get(i, 0), n)
         a, b = gene.marks(d)
-        top |= a
-        for i in b:
-            lead[i] = lead.get(i, 0) + 1
-    return {i: n for i, n in mx.items() if i in top or lead.get(i, 0) > 2}
+        for q, z in ((a, top), (b, lead)):
+            for i in q:
+                z[i] = z.get(i, 0) + 1
+    return {i: (n, top.get(i, 0), lead.get(i, 0)) for i, n in mx.items() if i in top or lead.get(i, 0) > 2}
 
 
-GP = ('高度', '主线', '人气和资金', '负反馈')
+GP = ('高度', '主线', '人气和资金', '高辨识度', '负反馈')
 
 
 def leaders(k, G=None):
-    """第 k 天收盘后，第二天 9:25 该盯谁 → [(行, [角色], [为什么], [这条线的 key], 第几组)]，按 GP 四组排。只用到当天。
-    高度：最高板、其他连板；主线：每个题材领头的、大题材里成交最大的；人气和资金：成交额最大、龙虎榜净买最多、近一年的老龙头；负反馈：断板、连板后炸板、高位大跌。"""
+    """第 k 天收盘后，第二天 9:25 该盯谁 → [(行, [角色], [为什么], [这条线的 key], 第几组)]，按 GP 五组排。只用到当天。
+    高度：最高板、其他连板；主线：每个题材领头的、大题材里成交最大的；人气和资金：成交额最大、龙虎榜净买最多；高辨识度：近一年当过最高板或多次行业领头的；负反馈：断板、连板后炸板、高位大跌。"""
     ds = tide.market()[0]
     y = tide.day(ds[k])['L']
     G = G if G is not None else group(y, ds[k])
@@ -139,16 +139,21 @@ def leaders(k, G=None):
     for v, i in N:
         add(2, R[i], '龙虎榜', '龙虎榜净买 %.2f 亿，今天涨停股里排前三' % (v / 1e8))
     old = past(k)
-    for r in [r for r in sorted(up, key=lambda r: -r['amt']) if r['n'] == 1 and r['i'] in old][:2]:
-        add(2, r, '老龙头', '近一年做到过 %d 连板，今天重新首板，看资金认不认' % old[r['i']])
+    for r in sorted((r for r in up if r['i'] in old), key=lambda r: (-old[r['i']][1], -old[r['i']][2], -r['amt'])):
+        n, a, b = old[r['i']]
+        s = '近一年' + '、'.join(['当过 %d 天全市场最高板' % a] * (a > 0) + ['%d 天行业领头' % b] * (b > 0))
+        if r['n'] == 1 and n > 2:
+            add(3, r, '老龙头', s + '，做到过 %d 连板，今天重新首板，看资金认不认' % n)
+        else:
+            add(3, r, '辨识度高', s + '，市场认得它，看有没有人接')
     K = tide.kings(k)
     for r in [r for r in K if not r['n']][:2]:
-        add(3, r, '断板', '昨天最高的 %d 板今天断了，看高位还有没有人接' % r['p'])
+        add(4, r, '断板', '昨天最高的 %d 板今天断了，看高位还有没有人接' % r['p'])
     B = sorted((r for r in y if r['p'] > 1 and not r['n'] and r['i'] not in out), key=lambda r: (-r['p'], -r['amt'], r['i']))
     for r in [r for r in B if r['hit']][:2]:
-        add(3, r, '炸板', '昨天 %d 板，今天冲到涨停没封住，看能不能反包' % r['p'])
+        add(4, r, '炸板', '昨天 %d 板，今天冲到涨停没封住，看能不能反包' % r['p'])
     for r in sorted((r for r in B if r['chg'] <= -.07 and r['i'] not in out), key=lambda r: r['chg'])[:2]:
-        add(3, r, '大跌', '昨天 %d 板，今天跌 %.1f%%，看恐慌还在不在扩散' % (r['p'], -r['chg'] * 100))
+        add(4, r, '大跌', '昨天 %d 板，今天跌 %.1f%%，看恐慌还在不在扩散' % (r['p'], -r['chg'] * 100))
     return sorted(out.values(), key=lambda o: o[4])
 
 
@@ -187,6 +192,13 @@ def compare(p, plans=()):
         d = next((x for x in sorted(auc.dates()) if x >= w), 0) if w else 0
     if not d or d <= z['d0']:
         return wait
+    return dict(judge(z, z['L'] + [m for m in me if all(m['i'] != y['i'] for y in z['L'])], d) or wait, mine=me)
+
+
+def opened(d):
+    """d 那天开得怎样 → (函数 品种 → (开盘涨跌, 竞价量占前一天多少), {品种: 收盘的行})。先用本机的集合竞价，没有就用日线开盘价；没收盘的那天第二项是空的。"""
+    from . import auc
+    ds = tide.market()[0]
     ix = (auc.index(d) or {}).get('ix', {})
     Y = {r['i']: r for r in (tide.day(d) or {}).get('L', [])} if d <= ds[-1] else {}
 
@@ -195,16 +207,32 @@ def compare(p, plans=()):
         if a and a[2] and a[5]:
             return a[2] / a[5] - 1, a[3] / a[6] if a[3] and a[6] else None
         return (Y[i]['gap'], None) if i in Y else (None, None)
-    out = []
-    for x in z['L'] + [m for m in me if all(m['i'] != y['i'] for y in z['L'])]:
-        g, v = one(x['i'])
-        r, e = Y.get(x['i']), x.get('e')
-        out.append(dict(i=x['i'], g=g, v=v, t=None if g is None else tide.tier(e, g), vt=None if v is None or not e else 0 if v < e['v'][0] else 2 if v > e['v'][1] else 1, c=r and r['chg'], b=r and r['n']))
+    return one, Y
+
+
+def after(d):
+    """d 的下一个交易日；还没开盘、手上没有竞价是 0。"""
+    from . import auc
+    ds = tide.market()[0]
+    return next((x for x in ds if x > d), 0) or next((x for x in sorted(auc.dates()) if x > d), 0)
+
+
+def verdict(i, e, one, Y):
+    g, v = one(i)
+    r = Y.get(i)
+    return dict(i=i, g=g, v=v, t=None if g is None else tide.tier(e, g), vt=None if v is None or not e else 0 if v < e['v'][0] else 2 if v > e['v'][1] else 1, c=r and r['chg'], b=r and r['n'])
+
+
+def judge(z, L, d):
+    """盯盘表 z 里的 L，和 d 那天真实的开盘比；一只都没有是 None。"""
+    ds = tide.market()[0]
+    one, Y = opened(d)
+    out = [verdict(x['i'], x.get('e'), one, Y) for x in L]
     G = [g for r in tide.day(z['d0'])['L'] if r['n'] for g in [one(r['i'])[0]] if g is not None] if z['d0'] in ds else []
     m = sum(G) / len(G) if G else None
     if all(x['g'] is None for x in out):
-        return wait
-    return dict(state='ok', mine=me, d=d, L=out, m=m, mt=None if m is None else tide.tier(z.get('mass'), m), mn=len(G), done=bool(Y))
+        return None
+    return dict(state='ok', d=d, L=out, m=m, mt=None if m is None else tide.tier(z.get('mass'), m), mn=len(G), done=bool(Y))
 
 
 def nets(ids, d):
@@ -266,6 +294,6 @@ def page(d=None):
     y, U, (ind, nm) = tide.day(ds[k]), D.universe(), inds()
     G = [dict(n=n, L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), **{a: r[a] for a in ('dy', 'bn', 'yz', 'chg', 't', 'amt', 'g10')}, b=r['n'], cap=tide.cap(r), lk=tide.like(r['n'], r['t'], r['yz'])) for r in v], **(extra(c, k) if c else {})) for c, n, v in group(y['L'], ds[k])]
     nmof = lambda i: U.get(i, {}).get('name', i)
-    c = tide.cycle(k)
-    return dict(o, d=ds[k], prev=ds[k - 1] if k else 0, next=ds[k + 1] if k + 1 < len(ds) else 0, last=ds[-1], first=ds[0], mood=tide.mood(k), sheet=sheet(k), gates=tide.gates(), ix=tide.index(ds[k]), trend=tide.trend(k), kings=[dict(i=r['i'], n=nmof(r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], days=ds[max(0, k - 55):k + 1], g=G,
+    c, sh, nx = tide.cycle(k), sheet(k), after(ds[k])
+    return dict(o, chk=judge(sh, sh['L'], nx) if nx else None, d=ds[k], prev=ds[k - 1] if k else 0, next=ds[k + 1] if k + 1 < len(ds) else 0, last=ds[-1], first=ds[0], mood=tide.mood(k), sheet=sh, gates=tide.gates(), ix=tide.index(ds[k]), trend=tide.trend(k), kings=[dict(i=r['i'], n=nmof(r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], days=ds[max(0, k - 55):k + 1], g=G,
                 dd=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), chg=r['chg'], dd=r['dd']) for r in sorted(y['L'], key=lambda r: r['dd']) if r['dd'] <= tide.DD][:50], cyc=c and dict(c=c[0], h=c[2], f=tide.facts().get(c[0])))
