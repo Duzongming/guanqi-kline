@@ -281,16 +281,16 @@ def _facts():
     with _fl:
         if _ft[0] is None or _ft[0][0] != (meta('t'), meta('last')):
             key = meta('t'), meta('last')
-            c = D.cget('facts3')
+            c = D.cget('facts4')
             ds, X = market()
             # 上次算好存着的。手机算一遍要十几秒：八年的统计差几天几乎没变化，两周内的接着用
             if c and (tuple(c[0]) == key or D.SMALL and c[0][0] == key[0] and c[0][1] in ds[-10:]):
-                _ft[0] = key, c[1], *({tuple(k): v for k, v in L} for L in c[2:5]), c[5], c[6]
+                _ft[0] = key, c[1], *({tuple(k): v for k, v in L} for L in c[2:5]), *c[5:]
                 return _ft[0]
             H = [heat(k, X) for k in range(len(X))]
             with _l:
                 Z = dict(con().execute('select d,z from d where d>=20180101').fetchall())
-            R, A, B, was, days, W, old, brk = {}, {}, {}, None, [], [], [], set()
+            R, A, B, was, days, W, old, brk, V, tp = {}, {}, {}, None, [], [], [], set(), [], {}
             for k in range(bisect.bisect_left(ds, 20180101), len(X)):
                 L = json.loads(zlib.decompress(Z[ds[k]]))
                 if was:
@@ -311,6 +311,8 @@ def _facts():
                         R.setdefault(c[0], []).append((m['gap'], m['ret'], m['jin'], sum(q) / len(q), sum(q) > 0, X[k - 1]['up'], X[k - 1]['zha']))
                 if k - 2 >= bisect.bisect_left(ds, 20180101):
                     W.append((k - 2, _touch(brk, old, L)))
+                    V.append((k - 1, W[-1][1], _after(old, L)))
+                tp[k] = topped(L)
                 brk, old = {r[0] for r in old if r[2] >= 2 and not r[1]}, L       # 上一天断板的，对上今天买的
                 was = {r[0]: r for r in L if r[1]}
             mean = lambda L, j: round(sum(x[j] for x in L) / len(L), 4)
@@ -326,8 +328,8 @@ def _facts():
                 for x in L:
                     P[0 if x[0] < lo else 2 if x[0] > hi else 1].append(x)
                 return dict(lo=lo, hi=hi, T=[[c[0], c[2], c[3], c[4]] if len(p) >= 20 else None for p in P for c in [cut(p) if p else None]])
-            _ft[0] = key, {c: [len(L)] + [mean(L, j) for j in range(5)] + [round(sum(x[5] for x in L) / max(1, sum(x[5] + x[6] for x in L)), 3)] for c, L in R.items()}, {k: cut(L) for k, L in A.items()}, {k: cut(L) for k, L in B.items()}, {k: three(L) for k, L in A.items() if len(L) >= 100}, _signs(days, X, H), _ways(W, ds, X, H)
-            D.cput('facts3', [key, _ft[0][1], *[list(x.items()) for x in _ft[0][2:5]], *_ft[0][5:]])
+            _ft[0] = key, {c: [len(L)] + [mean(L, j) for j in range(5)] + [round(sum(x[5] for x in L) / max(1, sum(x[5] + x[6] for x in L)), 3)] for c, L in R.items()}, {k: cut(L) for k, L in A.items()}, {k: cut(L) for k, L in B.items()}, {k: three(L) for k, L in A.items() if len(L) >= 100}, _signs(days, X, H), _ways(W, ds, X, H), _tops(V, tp, ds, X, H)
+            D.cput('facts4', [key, _ft[0][1], *[list(x.items()) for x in _ft[0][2:5]], *_ft[0][5:]])
         return _ft[0]
 
 
@@ -409,6 +411,43 @@ def _ways(W, ds, X, H):
     return out
 
 
+def topped(L):
+    """昨天的最高板今天怎样 → (几板, 断没断)；同是最高的有一只续上就不算断。行是档案里的原样"""
+    t = max((r[2] for r in L), default=0)
+    return t, bool(t) and not any(r[1] for r in L if r[2] == t)
+
+
+def _after(L, N):
+    """某天封住的首板、一进二（一字的不算），第二天 → [[平均高开, 又涨停的占比]]，没有的是 None"""
+    nx = {r[0]: r for r in N}
+    Q = [[nx[r[0]] for r in L if r[1] == n and not r[4] and r[0] in nx] for n in (1, 2)]
+    return [[sum(r[6] for r in q) / len(q), sum(r[1] > 0 for r in q) / len(q)] if q else None for q in Q]
+
+
+TOP = 4                                                  # 到了 4 板的最高标，断了才算数
+
+
+def _tops(V, tp, ds, X, H):
+    """最高标断板以后做首板、一进二怎样 → {day: 断板当天, hold: 最高标没断的当天, 周期: {b: 前一天断的, n: 前一天没断的, t: [[触板买的结果, 溢价和连板率] 各自是不是两段都更好]}}
+    每格 [首板, 一进二] 各 [天数, 触板买第二天开盘卖, 封住的第二天高开, 又涨停占比]"""
+    def st(B, j):
+        a, c = [q[j][0] for _, q, _ in B if q[j]], [z[j] for *_, z in B if z[j]]
+        return [len(a), *(round(sum(v) / len(v), 4) for v in (a, [x[0] for x in c], [x[1] for x in c]))] if a and c else None
+    br = lambda b: b in tp and tp[b][1] and tp[b][0] >= TOP
+    two = lambda B: [[x for x in B if x[0] in tp and ds[x[0]] < 20230101], [x for x in B if ds[x[0]] >= 20230101]]
+    out = dict(day=[st([x for x in V if br(x[0])], j) for j in (0, 1)], hold=[st([x for x in V if tp.get(x[0], (0,))[0] >= TOP and not br(x[0])], j) for j in (0, 1)])
+    for c in CYC:
+        S = [x for x in V if x[0] - 1 in tp and (cycle(x[0] - 1, X, H) or [''])[0] == c]
+        b, n = [x for x in S if br(x[0] - 1)], [x for x in S if not br(x[0] - 1)]
+        t = []
+        for j in (0, 1):
+            P = [(st(x, j), st(y, j)) for x, y in zip(two(b), two(n))]
+            ok = all(x and y and min(x[0], y[0]) >= 30 for x, y in P)
+            t.append([ok and all(x[1] - y[1] >= .003 for x, y in P), ok and all(x[2] - y[2] >= .003 and x[3] - y[3] >= .02 for x, y in P)])
+        out[c] = dict(b=[st(b, j) for j in (0, 1)], n=[st(n, j) for j in (0, 1)], t=t)
+    return out
+
+
 def tips(k):
     """第 k 天收盘后，对第二天的提示：{g 第几档, f 这一档的历史, L [[有利 1/不利 -1, 说明, 历史]], all 所有日子, high 高开 6% 以上追进去的历史, cap 仓位上限}。只用到当天为止。"""
     X, F = market()[1], _facts()
@@ -421,7 +460,16 @@ def tips(k):
                split='情绪在分歧，热度掉头往下', peak='情绪在高潮，已经很热', jhigh='晋级率 %s，近一年里算很高的，接力的人太挤' % pc(m['jin']), many='涨停 %d 只，近一年里偏多' % m['up'],
                dear='昨天涨停的今天平均高开 %.1f%%，近一年里算很高的，开盘就很贵' % (m['gap'] * 100))
     g = grade(L)
-    return dict(g=g, say=GRADE[g], c=c[0], f=S.get(str(g)), L=[[dict(SIGN)[n], say[n], S.get(n)] for n in L], all=S['all'], high=F[3].get((1, 4)), ways=_way(k, g, F[6]), cap=CAP[c[0]])
+    return dict(g=g, say=GRADE[g], c=c[0], f=S.get(str(g)), L=[[dict(SIGN)[n], say[n], S.get(n)] for n in L], all=S['all'], high=F[3].get((1, 4)), ways=_way(k, g, F[6]), top=_top(k, c[0], F[7]), cap=CAP[c[0]])
+
+
+def _top(k, c, S):
+    """第 k 天最高标的情况 {n 昨天最高几板, now 今天最高几板, br 断没断, s 历史}；最高标不到 4 板的是 None"""
+    L, m = day(market()[0][k])['L'], market()[1][k]['top']
+    n, br = topped([[r['i'], r['n'], r['p']] for r in L])
+    if br and n >= TOP:
+        return dict(n=n, now=m, br=True, s=S[c], day=S['day'], hold=S['hold'])
+    return dict(n=n, now=m, br=False, day=S['day'], hold=S['hold']) if m >= TOP else None
 
 
 def _way(k, g, W):

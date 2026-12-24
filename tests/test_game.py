@@ -173,6 +173,12 @@ class Tide(unittest.TestCase):
         self.assertAlmostEqual(B[0], -.05)
         self.assertAlmostEqual(E[0], .03)
 
+    def test_topped(self):
+        r = lambda i, n, p, gap=0: [i, n, p, 1, 0, .1, gap]
+        self.assertEqual([tide.topped(L) for L in ([], [r('a', 0, 5), r('b', 4, 3)], [r('a', 0, 5), r('b', 6, 5)], [r('a', 1, 0)])], [(0, False), (5, True), (5, False), (0, False)])
+        a, b = tide._after([r('a', 1, 0), r('b', 1, 0), r('c', 3, 2)], [r('a', 2, 1, .04), r('b', 0, 1, -.02)])
+        self.assertEqual((round(a[0], 6), a[1], b), (.01, .5, None))
+
     def test_signs_past(self):
         """提示只看当天和以前。"""
         import random
