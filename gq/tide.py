@@ -260,6 +260,16 @@ def cycle(k, X=None, H=None):
     return name(h, up), sorted(ok, key=CYC.index), round(h, 3), round(up, 3)
 
 
+def why(k):
+    """第 k 天周期的依据 → {near 靠近分界线、也说得通的, h 3 天平均温度, was 前 3 天平均, L [[指标, 当天的值, 比之前 250 天里百分之几的日子高]]}"""
+    X = market()[1]
+    c, W, t = cycle(k, X), X[max(0, k - 250):k], X[k]
+    if not c:
+        return None
+    f = lambda n: round(sum((w[n] < t[n]) + .5 * (w[n] == t[n]) for w in W) / len(W), 3)
+    return dict(near=[n for n in c[1] if n != c[0]], h=c[2], was=round(c[2] - c[3], 3), now=round(heat(k, X), 3), L=[[n, t[n], f(n)] for n in ('up', 'top', 'ret', 'jin', 'down')])
+
+
 _ft, _fl, _ix = [None], threading.Lock(), {}
 
 

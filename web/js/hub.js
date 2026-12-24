@@ -4,7 +4,7 @@
 const Q = G.GQ, { $, $$, esc, num, pct, cl, ago, api, toast } = Q, T = Q.tl, { wrap } = T;
 const p0 = (a, b) => b ? Math.round(a / b * 100) + '%' : '--';
 // 三个文件共用：页头（标题、一句说明、右边按钮）、一排数字、筛选小按钮、空页面
-const hd = T.hd = (t, s, r) => '<div class="phd"><div><h2>' + t + '</h2>' + (s ? '<p>' + s + '</p>' : '') + '</div>' + (r ? '<div class="row">' + r + '</div>' : '') + '</div>';
+const hd = T.hd = (t, s, r) => '<div class="phd"><div><h2>' + t + '</h2>' + (s ? s[0] === '<' ? s : '<p>' + s + '</p>' : '') + '</div>' + (r ? '<div class="row">' + r + '</div>' : '') + '</div>';
 const tiles = T.tiles = L => '<div class="xt">' + L.map(([t, v, c]) => '<div><span>' + t + '</span><b class="' + (c || '') + '">' + v + '</b></div>').join('') + '</div>';
 const chips = T.chips = (k, L, v) => '<div class="chips" data-ch="' + k + '">' + L.map(([a, b, n]) => '<button data-v="' + esc(a) + '"' + (String(a) === String(v) ? ' class="on"' : '') + '>' + b + (n === undefined ? '' : ' <i>' + n + '</i>') + '</button>').join('') + '</div>';
 const none = T.none = (t, s, b) => '<div class="card xe"><h3>' + t + '</h3><p>' + s + '</p>' + (b ? '<div class="row">' + b + '</div>' : '') + '</div>';

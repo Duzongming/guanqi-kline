@@ -182,6 +182,17 @@ class Tide(unittest.TestCase):
         self.assertIn((1, 'yz'), F[2])
         self.assertEqual((len(F[6]['0']), len(F[7]['冰点']['b'])), (4, 2))
 
+    def test_why(self):
+        """写出来的五项平均要和温度一样。"""
+        import random
+        random.seed(9)
+        A = [dict(up=random.randint(5, 99), top=random.randint(2, 9), ret=random.random(), jin=random.random(), down=random.randint(0, 50)) for _ in range(300)]
+        with mock.patch.object(tide, 'market', lambda: ([], A)):
+            w, c = tide.why(290), tide.cycle(290)
+        v = [x[2] for x in w['L']]
+        self.assertAlmostEqual((sum(v[:4]) + 1 - v[4]) / 5, w['now'], 2)
+        self.assertEqual((w['h'], sorted(w['near'] + [c[0]])), (c[2], sorted(c[1])))
+
     def test_topped(self):
         r = lambda i, n, p, gap=0: [i, n, p, 1, 0, .1, gap]
         self.assertEqual([tide.topped(L) for L in ([], [r('a', 0, 5), r('b', 4, 3)], [r('a', 0, 5), r('b', 6, 5)], [r('a', 1, 0)])], [(0, False), (5, True), (5, False), (0, False)])

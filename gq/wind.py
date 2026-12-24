@@ -296,4 +296,4 @@ def page(d=None):
     nmof = lambda i: U.get(i, {}).get('name', i)
     c, sh, nx = tide.cycle(k), sheet(k), after(ds[k])
     return dict(o, chk=judge(sh, sh['L'], nx) if nx else None, d=ds[k], prev=ds[k - 1] if k else 0, next=ds[k + 1] if k + 1 < len(ds) else 0, last=ds[-1], first=ds[0], mood=tide.mood(k), sheet=sh, gates=tide.gates(), ix=tide.index(ds[k]), trend=tide.trend(k), kings=[dict(i=r['i'], n=nmof(r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], days=ds[max(0, k - 55):k + 1], g=G,
-                dd=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), chg=r['chg'], dd=r['dd']) for r in sorted(y['L'], key=lambda r: r['dd']) if r['dd'] <= tide.DD][:50], cyc=c and dict(c=c[0], h=c[2], f=tide.facts().get(c[0])))
+                dd=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), chg=r['chg'], dd=r['dd']) for r in sorted(y['L'], key=lambda r: r['dd']) if r['dd'] <= tide.DD][:50], cyc=c and dict(c=c[0], why=tide.why(k), h=c[2], f=tide.facts().get(c[0])))
