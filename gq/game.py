@@ -1,7 +1,7 @@
 """短线实战：从历史里抽一段，连着过 20 个交易日。每天收盘定周期、仓位、主线、选股和计划，第二天看竞价执行，尾盘处理持仓。
 训练中股票、板块都用代号，不给日期；结算才揭晓。买卖按日线算：集合竞价按开盘价，打板按涨停价，尾盘按收盘价。"""
 import bisect, json, random, statistics as S, threading, time
-from . import data as D, db, tide, wind
+from . import data as D, db, gene, tide, wind
 from .engine import Reject
 
 N, FEE, TAX = 20, .0003, .0005
@@ -229,7 +229,7 @@ def mates(g, t, x):
 
 def eye(g, k):
     """明早 9:25 盯谁（代号）。"""
-    return dict(mass=tide.mass(k), L=[dict(n=lab(g, r['i']), b=r['n'], role=a, why=[w.replace('#', '「%s」' % glab(g, c[0])) for w in y], line=glab(g, c[0]) if c[0] else '', e=tide.expect(r['n'], r['t'], r['yz'])) for r, a, y, c in wind.leaders(k)])
+    return dict(mass=tide.mass(k), L=[dict(n=lab(g, r['i']), b=r['n'], role=a, why=[w.replace('#', '「%s」' % glab(g, c[0])) for w in y], line=glab(g, c[0]) if c[0] else '', g=gene.brief(r['i'], tide.market()[0][k]), e=tide.expect(r['n'], r['t'], r['yz'])) for r, a, y, c in wind.leaders(k)])
 
 
 def rule(g, t):
@@ -593,7 +593,7 @@ def spot(gid, n):
 def chart(gid, n):
     from . import quiz
     g, i, d, x = spot(gid, n)
-    return dict(bars=quiz.bars(i, max(0, x - 119), x, s=D.series(i)))
+    return dict(bars=quiz.bars(i, max(0, x - 119), x, s=D.series(i)), g=gene.blind(i, d))
 
 
 def lhbs(gid, n):
@@ -627,7 +627,7 @@ def seals(gid, L):
     I = {who(g, n): n for n in L[:24]}
     d = g['ds'][g['t']]
     s, n = wind.seals(list(I), d), wind.nets(list(I), d)
-    return {x: dict(s=s[i], n=n[i] if i in n else 0) for i, x in I.items()}
+    return {x: dict(s=s[i], n=n[i] if i in n else 0, g=gene.blind(i, d)) for i, x in I.items()}
 
 
 def lists():

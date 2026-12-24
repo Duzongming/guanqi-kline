@@ -104,19 +104,22 @@ def leaders(k, G=None):
 
 def sheet(k):
     """真实的盯盘表，存进交易计划用。"""
+    from . import gene
     ds, U = tide.market()[0], D.universe()
     nm = lambda c: c[2:] if c[:2] == 'g:' else inds()[1].get(c, '')
-    return dict(d0=ds[k], mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=tide.expect(r['n'], r['t'], r['yz'])) for r, a, y, c in leaders(k)])
+    c = tide.cycle(k)
+    return dict(d0=ds[k], cyc=c and dict(c=c[0], f=tide.facts().get(c[0])), mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], g=gene.brief(r['i'], ds[k]), role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=tide.expect(r['n'], r['t'], r['yz'])) for r, a, y, c in leaders(k)])
 
 
 def mine(p, plans):
     """同一天打算买的（交易计划里带开盘条件的），一起盯。"""
+    from . import gene
     out = []
     for x in plans:
         z = x.get('sp')
         if z and x.get('sid') and not x.get('done') and str(x.get('when'))[:10] == str(p.get('when'))[:10]:
             r = next((r for r in (tide.day(z.get('d0')) or {}).get('L', []) if r['i'] == x['sid']), None)
-            out.append(dict(i=x['sid'], n=x.get('sidn') or x['sid'], b=r['n'] if r else 0, role=['计划买'], why=['开盘 %+.1f%%～%+.1f%% 才买' % (z['lo'] * 100, z['hi'] * 100)], line=z.get('line', ''), e=tide.expect(r['n'], r['t'], r['yz']) if r else None))
+            out.append(dict(i=x['sid'], n=x.get('sidn') or x['sid'], b=r['n'] if r else 0, role=['计划买'], why=['开盘 %+.1f%%～%+.1f%% 才买' % (z['lo'] * 100, z['hi'] * 100)], line=z.get('line', ''), g=gene.brief(x['sid'], z['d0']) if z.get('d0') else None, e=tide.expect(r['n'], r['t'], r['yz']) if r else None))
     return out
 
 
@@ -213,4 +216,4 @@ def page(d=None):
     nmof = lambda i: U.get(i, {}).get('name', i)
     c = tide.cycle(k)
     return dict(o, d=ds[k], prev=ds[k - 1] if k else 0, next=ds[k + 1] if k + 1 < len(ds) else 0, last=ds[-1], first=ds[0], mood=tide.mood(k), sheet=sheet(k), gates=tide.gates(), ix=tide.index(ds[k]), trend=tide.trend(k), kings=[dict(i=r['i'], n=nmof(r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], days=ds[max(0, k - 55):k + 1], g=G,
-                dd=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), chg=r['chg'], dd=r['dd']) for r in sorted(y['L'], key=lambda r: r['dd']) if r['dd'] <= tide.DD][:50], cyc=c and dict(c=c[0], h=c[2]))
+                dd=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), chg=r['chg'], dd=r['dd']) for r in sorted(y['L'], key=lambda r: r['dd']) if r['dd'] <= tide.DD][:50], cyc=c and dict(c=c[0], h=c[2], f=tide.facts().get(c[0])))

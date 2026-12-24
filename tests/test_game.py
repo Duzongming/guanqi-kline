@@ -57,6 +57,25 @@ class Trade(unittest.TestCase):
         self.assertEqual([tide.tier(e, g) for g in (-.011, -.01, 0, .04, .041)], [0, 1, 1, 1, 2])
         self.assertIsNone(tide.tier(None, .05))
 
+    def test_gene(self):
+        """股性只看到那天为止：次日还没到的不算进次日统计。"""
+        from gq import gene
+        s = made(['u', .03, 'u', 'u', -.02])
+        s.bars[:] = [b._replace(date=int((D.dt.date(2023, 1, 1) + D.dt.timedelta(days=k)).strftime('%Y%m%d'))) for k, b in enumerate(s.bars)]
+        n = len(s.bars)
+        with mock.patch.object(D, 'series', lambda i, net=True: s), mock.patch.object(tide, 'ready', lambda: False), mock.patch('gq.pick.listed', lambda s: False):
+            gene._mem.clear()
+            r = gene.gene('sh600001', s.bars[n - 2].date)          # 停在连续第二个涨停那天
+            self.assertEqual((r['y']['n'], r['y']['m'], r['mx']), (3, 2, 2))
+            self.assertAlmostEqual(r['y']['ag'], .5)
+            self.assertNotIn('o', r['L'][0])
+            r = gene.gene('sh600001', s.bars[n - 1].date)
+            self.assertEqual(r['y']['m'], 3)
+            self.assertEqual((r['mxa'], r['lba'], r['mxd']), (2, [1, 0, 0, 0], s.bars[n - 2].date))
+            b = gene.blind('sh600001', s.bars[n - 1].date)
+            self.assertTrue('since' not in b and all('d' not in z for z in b['L']))
+            gene._mem.clear()
+
     def test_num(self):
         for v in ('nan', 'x', None, 9):
             self.assertRaises(G.Reject, G.num, v, 0, 1, '仓位')
