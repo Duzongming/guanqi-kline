@@ -375,6 +375,18 @@ def show(qid, q=None):
     return o
 
 
+def aucvol(qid, k, ys):
+    """第 k 幅图第 y 根那天 9:25 的竞价成交量(手)，给「竞价金额」指标用。按题取，不透露是哪只、哪天；没揭晓只给到图上有的那根。"""
+    q = get(qid)
+    i, x = q['items'][int(k)]
+    au = q['kind'] in AUQ
+    s, a = D.series(i, False), max(0, x - au - SHOW + 1)
+    end = x + AFT - 1 if q['done'] else x - au
+    ds = [s.bars[a + y].date if 0 <= y and a + y <= min(end, len(s.bars) - 1) else None for y in ys]
+    m = D.auction_vols(i, [d for d in ds if d])
+    return [m.get(d) for d in ds]
+
+
 def answer(qid, k, think=''):
     q = get(qid)
     if q['done']:

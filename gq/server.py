@@ -734,6 +734,8 @@ def qz(a):
         q['fav'] = bool(a.get('fav'))
         quiz.put(I(a, 'qid'), q)
         return dict(ok=1)
+    if act == 'aucvol':
+        return dict(v=quiz.aucvol(I(a, 'qid'), I(a, 'k'), [int(y) for y in (a.get('ys') or [])[:120]]))
     if act == 'list':
         return dict(rows=[dict(id=r['id'], t=r['t'], kind=r['sid'], **{k: json.loads(r['data']).get(k) for k in ('done', 'tries', 'think', 'fav')}) for r in db.q("select * from items where kind='quiz' order by id desc limit 200")])
     return quiz.show(I(a, 'qid'))

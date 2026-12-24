@@ -199,6 +199,8 @@ Q.desk = (el, v, opt) => { if (!el.isConnected) return () => { };   // 还没加
 
 // 公式宝库：Q.ku 名单，Q.kuT 取过的源码
 Q.kuT = {}; let kup = null, kuw = null;
+// 内置「竞价金额」：每天 9:25 集合竞价的成交额（万元），开盘不低于昨收画红柱，低于画绿柱。有竞价的地方默认放一格，指标里也能自己选
+Q.kuT.jjje = { name: '竞价金额', desc: '每天 9:25 集合竞价成交额，单位万元', text: 'JJ:=AUCTIONAMO/10000;\n竞价金额:JJ,NODRAW;\nSTICKLINE(O>=REF(C,1),0,JJ,3,0),COLORRED;\nSTICKLINE(O<REF(C,1),0,JJ,3,0),COLORGREEN;' };
 Q.kuload = () => kup = kup || api('ku', {}, 1).then(r => { const L = r.rows.map(([id, n, main, lv, tag, d, fut, fs, h]) => ({ k: 'g' + id, n, main, lv, tag, d, fut, fs, h })); return Q.ku = { L, map: Object.fromEntries(L.map(z => [z.k, z])) }; }).catch(e => { kup = null; throw e; });
 // 同一时刻要的几条合成一次取
 Q.kuget = k => { if (Q.kuT[k]) return Promise.resolve(true); if (!kuw) { const S = new Set(); kuw = { S, p: new Promise(ok => setTimeout(async () => { kuw = null; let ts = {}; try { ts = (await api('ku', { ids: [...S].map(x => +x.slice(1)) }, 1)).rows; } catch (e) { return ok(false); } for (const x of S) Q.kuT[x] = ts[x.slice(1)] || { name: '公式 ' + x.slice(1) + '（库里没有）', desc: '', place: 'main', text: '无:DRAWNULL;' }; ok(true); }, 20)) }; } kuw.S.add(k); return kuw.p; };
