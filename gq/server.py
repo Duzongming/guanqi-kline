@@ -933,6 +933,8 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         if n > 60_000_000 or not self._ok():
             self.close_connection = True
+            if 0 < n < 1_000_000:                        # 不读完就断开，Windows 上对方可能收不到这个 403
+                self.rfile.read(n)
             return self._send(403, b'{}')
         body = self.rfile.read(n)
         try:
