@@ -115,7 +115,8 @@ def _quotes(L, d, bell):
                 c, vol, amt = float(v[3]), *[float(z) for z in v[35].split('/')[1:3]]
                 if vol and amt / vol > c * 10:           # 多数按手给，科创板等按股给
                     vol *= 100
-                out[i] = (float(v[4]), float(v[5]), c if ok else None, int(vol) if ok else None)
+                ok1 = ok and vol > 0                     # 9:25 刚过有时报价里量还是 0：不能当成准的，改用撮合明细
+                out[i] = (float(v[4]), float(v[5]), c if ok1 else None, int(vol) if ok1 else None)
             except (ValueError, IndexError):
                 pass
     with cf.ThreadPoolExecutor(4) as ex:
@@ -141,6 +142,8 @@ def grab(d):
     Q = _quotes(L, d, live)
     if d == _num(n) and len(Q) < len(L) // 3:            # 报价还停在前一天：今天休市或者还没开始
         return 0
+    if live and sum(1 for q in Q.values() if q[2] is None) > len(Q) // 2:
+        return -1                                        # 报价里多数还没有竞价量：9:25 的结果还没出来，过一会再取
     R, bad, done = {}, [0], [0]
 
     def one(i):
@@ -200,14 +203,33 @@ def grab(d):
 
 
 # ---------- 到点自动取 ----------
+_redo = {}
+
+
+def bad(d):
+    """存下来的这天量几乎全是 0（报价还没给竞价量就存了），要重取。"""
+    v = index(d)
+    if not v or not v['ix']:
+        return False
+    ix = v['ix'].values()
+    return sum(1 for r in ix if not r[3]) > len(ix) // 2
+
+
+def _has(d, n):
+    """这天存好了；存坏了的开盘以后重取，每天最多 3 次。"""
+    if d not in dates():
+        return False
+    return not ((d != _num(n) or _sec(n) >= BELL) and _redo.get(d, 0) < 3 and bad(d))
+
+
 def want(n=None):
     """现在该取哪天的竞价；不用取是 0。9:25 前和周末看上一个交易日。"""
     n = n or bj()
     d = _num(n)
     if n.weekday() < 5 and _sec(n) >= OPEN and d not in _off:
-        return 0 if d in dates() else d
+        return 0 if _has(d, n) else d
     e = upd.ends()
-    return e if e and e < d and e not in dates() and e not in _off else 0
+    return e if e and e < d and not _has(e, n) and e not in _off else 0
 
 
 def _run(d):
@@ -221,6 +243,8 @@ def _run(d):
     except Exception as e:
         st['err'] = str(e) or repr(e)
     finally:
+        if d in dates() and bad(d):
+            _redo[d] = _redo.get(d, 0) + 1
         st.update(run=False, t=time.time())
 
 

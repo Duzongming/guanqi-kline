@@ -24,7 +24,7 @@ class T(unittest.TestCase):
                   mock.patch.object(U, '_qt', lambda b: {i: q(10.5, 300, self.day) for i in b}), mock.patch.object(U, '_row', lambda i: row), mock.patch.object(A.D, 'book', self.book), mock.patch.object(D, 'auc_final', lambda i, d: (10.6, 40000)),
                   mock.patch.dict(A.st, run=False, err='', t=0.0), mock.patch.dict(F.st, ok=True, run=False), mock.patch.object(U, 'go', lambda a=None, *z: self.calls.append(a)), mock.patch.object(U, 'early', lambda: 0)]:
             p.start(); self.addCleanup(p.stop)
-        A._have[0] = None; A._ix.clear(); A._off.clear(); A._day[0] = 0; A._chk[0] = A._seen[0] = 0; D._mem.clear()
+        A._have[0] = None; A._ix.clear(); A._off.clear(); A._redo.clear(); A._day[0] = 0; A._chk[0] = A._seen[0] = 0; D._mem.clear()
         self.addCleanup(shutil.rmtree, self.d, True)
 
     def book(self, i, d):
@@ -45,6 +45,22 @@ class T(unittest.TestCase):
         self.assertEqual(A.dates(), [20261224]); self.assertEqual(A.want(), 0)
         r = A.index(20261224)['ix']['sh600000']; self.assertEqual(r[2:], [10.5, 30000, 3300, 10.0, 50000, 1])
         a, ex = A.get('sh600000', 20261224); self.assertTrue(ex); self.assertEqual(a[0], [0, 10.2, 0, 10000, -2000]); self.assertEqual(a[-1], [10, 10.5, 30000, 30000, 3300])
+
+    def test_zero(self):
+        """9:25 刚过报价里量是 0：不当成准的，用撮合明细的量；存坏了的开盘后重取，最多 3 次。"""
+        with mock.patch.object(U, '_qt', lambda b: {i: q(10.5, 0, self.day) for i in b}):
+            self.assertEqual(A.grab(self.day), -1); self.assertEqual(A.dates(), [])    # 竞价期间：先不存，过会再取
+            self.now = at(24, 9, 31)
+            A._run(self.day)
+        self.assertEqual(A.index(self.day)['ix']['sh600000'][3], 40000)     # 开盘后取：逐只补准的最终量
+        self.assertFalse(A.bad(self.day))
+        with mock.patch.object(A.D, 'book', lambda i, d: [(564, 57, 10.5, 0, 33)]), mock.patch.object(D, 'auc_final', lambda i, d: None), mock.patch.object(U, '_qt', lambda b: {i: q(10.5, 0, self.day) for i in b}):
+            A._run(self.day)
+            self.assertTrue(A.bad(self.day))
+            self.assertEqual(A.want(at(24, 9, 27)), 0)                 # 竞价期间不重取
+            self.assertEqual(A.want(at(24, 10, 0)), self.day)          # 开盘后重取
+            A._run(self.day); A._run(self.day)
+            self.assertEqual(A.want(at(24, 10, 0)), 0)                 # 3 次还不行就算了
 
     def test_late(self):
         """开盘以后才取的：报价里的量不能当竞价的量，高开的另外补准。"""

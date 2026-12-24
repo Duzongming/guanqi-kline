@@ -57,6 +57,12 @@ class T(unittest.TestCase):
         S.run()
         self.assertEqual(self.days('sz000002'), [(20250102, 1000), (20250103, 1000), (20250106, 1000)])
 
+    def test_bad_input(self):
+        """代码不像样的不碰；乱序的按日期接；日期、价格不对的那根不写。"""
+        self.assertEqual(S.one('sh../../x', row(20250106)), 0)
+        self.assertEqual(S.one('sz000002', row(20250108) + row(20250106) + row(0) + row(20250107, c=0)), 2)
+        self.assertEqual([d for d, _ in self.days('sz000002')], [20250102, 20250103, 20250106, 20250108])
+
     def test_half_tail(self):
         open(S.flag(), 'w').close()
         with open(S._path('sz000002'), 'ab') as f:
