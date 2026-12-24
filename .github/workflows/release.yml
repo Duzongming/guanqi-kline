@@ -29,6 +29,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           GQ_HOME="$RUNNER_TEMP/h" "dist/观棋K线/观棋K线.exe" --check
+          cp "设置自动下载.ps1" "dist/观棋K线/"
           cd dist && 7z a -tzip "../GuanqiKline-$V-${{ matrix.name }}.zip" "观棋K线" > /dev/null
       - name: macOS 自检、开窗截图、做 dmg
         if: runner.os == 'macOS'

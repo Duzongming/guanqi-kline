@@ -190,11 +190,11 @@ def xidx(a):
     if a.get('from'):
         i = a.get('idx') if a.get('idx') in dict(D.INDEXES) else 'sh000001'
         f, t = I(a, 'from'), I(a, 'to', 99999999)
-        return dict(map={d: x for d, x in tdxind.rows(i, a.get('sid')).items() if f <= d <= t})
+        return dict(map={d: x for d, x in tdxind.rows(i, a.get('sid'), a.get('lite')).items() if f <= d <= t})
     r = rnd(a)
     with r.lock:
         k = max(0, I(a, 'have'))
-        return dict(a=k, rows=tdxind.of_round(r, k))
+        return dict(a=k, rows=tdxind.of_round(r, k, a.get('lite')))
 
 
 @api('aucvol')

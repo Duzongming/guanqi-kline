@@ -6,7 +6,7 @@ body:
     attributes: { label: 系统, options: [Windows, macOS（M 系列）, macOS（Intel）, 安卓, 源码运行] }
     validations: { required: true }
   - type: input
-    attributes: { label: 版本, placeholder: 1.1.0 }
+    attributes: { label: 版本, placeholder: 1.2.0 }
     validations: { required: true }
   - type: textarea
     attributes: { label: 怎么操作的，看到了什么, description: 有截图更好 }

@@ -115,8 +115,11 @@ def _hymap():
     return r
 
 
-def rows(idx, sid=None):
+def rows(idx, sid=None, lite=None):
     """{日期: [开高低收 量(手) 额 涨家数 跌家数 上证额 深证额 科创50额 创业板额 行业开高低收]}"""
+    if lite:  # 只画大盘K线：不算涨跌家数和市场成交额
+        return _memo('l' + idx, lambda: {b.date: [round(b.o, 2), round(b.h, 2), round(b.l, 2), round(b.c, 2)] for b in _memo('d' + idx, lambda: D.daily_safe(idx))})
+
     def build():
         am = [{b.date: b.amt for b in _memo('d' + i, lambda i=i: D.daily_safe(i))} for i in AMO]
         br = _breadth(idx)
@@ -135,10 +138,10 @@ def rows(idx, sid=None):
     return _memo(k, build)
 
 
-def of_round(r, have):
+def of_round(r, have, lite=None):
     """训练中：只给已经走完的K线；没公开名称时指数点位归一化，行业不给。"""
     kn = r.known
-    m = rows(r.cfg.get('idx') if r.cfg.get('idx') in dict(D.INDEXES) else 'sh000001', r.sid if kn else None)
+    m = rows(r.cfg.get('idx') if r.cfg.get('idx') in dict(D.INDEXES) else 'sh000001', r.sid if kn else None, lite)
     k = 1
     if not kn:
         q = m.get(r.dates[r.s]) or next((m[d] for d in r.dates if d in m), None)
