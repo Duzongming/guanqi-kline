@@ -214,6 +214,20 @@ class Tide(unittest.TestCase):
         self.assertAlmostEqual(S[0]['q'], round((1.1 / 1.02 + 1.1 / 1.05) / 2 - 1, 4))
         self.assertTrue(all((x['up'], x['no']) == (([2], [3]) if x['g'] == 0 else ([], [])) for x in S))
 
+    def test_entry(self):
+        """真实买入归到哪种打法：只看前一天收盘；前一天的档案没有就对不上。"""
+        row = lambda i, n, p: dict(i=i, n=n, p=p)
+        L = [row('sz000001', 1, 0), row('sz000002', 3, 2), row('sz000003', 0, 2), row('sz000004', 0, 1)]
+        ds = [20260105, 20260106, 20260107]
+        bar = lambda d: mock.Mock(date=d, c=10.0)
+        s = mock.Mock(bars=[bar(20260107), bar(20260108)], limit=[(11, 9), (11, 9)])
+        with mock.patch.object(tide, 'market', lambda: (ds, [0] * 3)), mock.patch.object(tide, 'day', lambda d: dict(L=L)), mock.patch.object(tide, 'cycle', lambda k: ('冰点', 0, .1)), mock.patch.object(tide, 'signs', lambda k: []), \
+                mock.patch.object(tide, 'grade', lambda x: 1), mock.patch.object(tide.D, 'calendar', lambda: ds + [20260108, 20260109]), mock.patch.object(tide.D, 'series', lambda i, a: s):
+            w = lambda i, p, d=20260108: (tide.entry(i, d, p) or {}).get('w')
+            self.assertEqual([w('sz000001', 9), w('sz000002', 9), w('sz000003', 9), w('sz000004', 9), w('sz000005', 10.95), w('sz000005', 10.5)], ['一进二', '连板接力', '断板反包', '其他', '首板', '其他'])
+            self.assertIsNone(tide.entry('sz000001', 20260112, 9))      # 8、9 日的档案还没有
+            self.assertIsNone(tide.entry('sz000001', 20260105, 9))
+
     def test_topped(self):
         r = lambda i, n, p, gap=0: [i, n, p, 1, 0, .1, gap]
         self.assertEqual([tide.topped(L) for L in ([], [r('a', 0, 5), r('b', 4, 3)], [r('a', 0, 5), r('b', 6, 5)], [r('a', 1, 0)])], [(0, False), (5, True), (5, False), (0, False)])

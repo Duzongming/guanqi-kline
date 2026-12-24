@@ -3,7 +3,7 @@
 'use strict';
 const Q = G.GQ, { $, $$, esc, day, api } = Q, md = d => d ? day(d).slice(5) : '没有';
 let R = null, tm = 0, busy = false, dlg = null, chip = null;
-const NAME = ['日线行情', '集合竞价', '集合竞价', '涨停档案', '龙虎榜'], AUTO = ['wind', 'signals', 'watch', 'plan', 'wave', 'pred'];
+const NAME = ['日线行情', '集合竞价', '集合竞价', '涨停档案', '龙虎榜'], AUTO = ['wind', 'open', 'signals', 'watch', 'plan', 'wave', 'pred'];
 const run = () => R && R.L.find(x => x.run), get = k => R.L.find(x => x.k === k), bad = () => R && !run() && R.L.find(x => x.err && x.want);
 const text = () => { if (!R) return '行情…'; const r = run(), b = bad(); return r ? '正在更新' + r.n + ' ' + Math.round(r.p * 100) + '%' : b ? b.n + '没更新成功' : '行情 ' + md(get('day').d) + ' · 竞价 ' + md(get('auc').d); };
 Q.frs = () => '<button class="frs" data-frs title="看每样数据更新到哪天">' + esc(text()) + '</button>';

@@ -253,6 +253,8 @@ def winds(a):
         return dict(r=hope.check(I(a, 'd')) if tide.ready() else None)
     if a.get('act') == 'score':                          # 提示卡说得准不准
         return dict(L=tide.score(), n0=[w and w[2] for w in tide._facts()[6]['all']], rule=tide.RULE) if tide.ready() else dict(L=[])
+    if a.get('act') == 'open':                           # 9:25 一页看完
+        return dict(wind.morning(I(a, 'd') if a.get('d') else 0, [json.loads(r['data']) for r in db.q("select data from items where kind='plan' order by id desc")]), st=_aucst())
     if a.get('act') == 'gene':
         i = a.get('i')
         if i not in D.universe():
@@ -696,6 +698,7 @@ def items(a):
     if act == 'save':
         d = a.get('data') or {}
         d.pop('chk', None)
+        d.pop('mk', None)
         d.pop('last', None)                              # 读的时候附上的现价，不存
         if k == 'pred' and not a.get('iid'):
             s = D.series(d['sid'], False)
@@ -722,7 +725,7 @@ def items(a):
     if act == 'del':
         db.run('delete from items where id=? and kind=?', I(a, 'iid'), k)
         return dict(ok=1)
-    rs = db.q('select * from items where kind=?' + (' and sid=?' if a.get('sid') else '') + ' order by id desc limit ' + ('100000' if k == 'formula' else '500'), *([k, a['sid']] if a.get('sid') else [k]))
+    rs = db.q('select * from items where kind=?' + (' and sid=?' if a.get('sid') else '') + ' order by id desc limit ' + ('100000' if k in ('formula', 'diary') else '500'), *([k, a['sid']] if a.get('sid') else [k]))
     out = [dict(json.loads(r['data']), iid=r['id'], t=r['t']) for r in rs]
     if k == 'pred':
         out = [signals.check(p) for p in out]
@@ -731,6 +734,11 @@ def items(a):
     if k in ('plan', 'diary'):
         now = {i: signals.last(i) for i in {p.get('sid') for p in out} if i}
         out = [dict(p, last=now.get(p.get('sid')), **(dict(chk=game.follow(p)) if p.get('sp') else dict(chk=wind.compare(p, out)) if p.get('sheet') and tide.ready() else {})) for p in out]
+        if k == 'diary' and tide.ready():
+            for p in out:                                # 买的时候是什么盘面、什么打法
+                w = str(p.get('when') or time.strftime('%Y-%m-%d', time.localtime(p['t'])))[:10].replace('-', '')
+                if p.get('side') == '买入' and p.get('sid') and p.get('price') and w.isdigit():
+                    p['mk'] = tide.entry(p['sid'], int(w), float(p['price']))
     return dict(rows=out)
 
 

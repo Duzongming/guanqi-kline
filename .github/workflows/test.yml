@@ -25,3 +25,4 @@ jobs:
       - run: node tests/test_myfx.js
       - run: node tests/test_peri.js
       - run: node tests/test_date.js
+      - run: node tests/test_mine.js

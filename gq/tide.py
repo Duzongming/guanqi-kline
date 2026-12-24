@@ -531,6 +531,36 @@ def score(n=250):
     return _sc[1]
 
 
+def entry(i, d, price):
+    """真实买入的那笔，买的时候是什么盘面、什么打法 → {d0 前一天, c 那天收盘的周期, g 提示第几档, w 打法}；对不上的是 None。
+    只看买入前一天收盘的情况；打法按这只股票当时几连板分，没连板的，买价在涨停价 1.5% 以内算首板。"""
+    ds, X = market()
+    k = bisect.bisect_left(ds, d) - 1
+    if k < 1 or max((x for x in D.calendar() if x < d), default=0) != ds[k]:
+        return None
+    c = cycle(k)
+    if not c:
+        return None
+    r = next((r for r in day(ds[k])['L'] if r['i'] == i), None)
+    if r and r['n']:
+        w = '连板接力' if r['n'] > 1 else '一进二'
+    elif r and r['p'] > 1:
+        w = '断板反包'
+    else:
+        w = '其他'
+        try:
+            s = D.series(i, False)
+            x = bisect.bisect_left([b.date for b in s.bars], d)
+            if x < len(s.bars):
+                top = s.limit[x][0] if s.bars[x].date == d and s.limit[x] else 0
+            else:                                        # 当天的日线还没有，用前一天收盘推涨停价
+                top = s.bars[-1].c * (1.2 if i[2:4] in ('30', '68') else 1.1)
+            w = '首板' if top and price >= top * .985 else w
+        except (D.DataError, IndexError):
+            pass
+    return dict(d0=ds[k], c=c[0], g=grade(signs(k)), w=w)
+
+
 def _way(k, g, W):
     """[[打法, 当天够条件的只数（首板要第二天才知道，是 None）, 这一档的历史, 平常的历史]]"""
     L = day(market()[0][k])['L']

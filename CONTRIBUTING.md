@@ -12,7 +12,7 @@
 
 ```bash
 python -W ignore -m unittest tests.test_engine tests.test_net tests.test_auc tests.test_http tests.test_auction tests.test_decay tests.test_fetch tests.test_tdx tests.test_upd tests.test_brain tests.test_tdxsync
-node tests/test_ind.js && node tests/test_myfx.js && node tests/test_peri.js && node tests/test_date.js
+node tests/test_ind.js && node tests/test_myfx.js && node tests/test_peri.js && node tests/test_date.js && node tests/test_mine.js
 ```
 
 下面这些要有行情（先启动一次程序取好），要联网，约两分钟：

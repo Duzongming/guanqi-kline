@@ -7,7 +7,11 @@ from gq import server as S, rounds, tdxind
 A = S.API
 
 
+HAS = unittest.skipUnless(tdxind.load(), '本机没装通达信，没有指标表可读')
+
+
 class T(unittest.TestCase):
+    @HAS
     def test_table(self):
         r = {x['n']: x for x in A['tdxind']({})['rows']}
         self.assertGreater(len(r), 200)
@@ -37,6 +41,7 @@ class T(unittest.TestCase):
         m = A['xidx'](dict(sid='sz000001', idx='sz399001', **{'from': 20240102, 'to': 20240105}))['map']
         self.assertEqual(len(m), 4); self.assertTrue(all(z[6] + z[7] > 1000 and z[15] for z in m.values()))
 
+    @HAS
     @unittest.skipUnless(shutil.which('node'), '没装 node')
     def test_all(self):
         p = os.path.join(tempfile.mkdtemp(), 'rows.json')

@@ -176,7 +176,7 @@ def mine(p, plans):
         z = x.get('sp')
         if z and x.get('sid') and not x.get('done') and str(x.get('when'))[:10] == str(p.get('when'))[:10]:
             r = next((r for r in (tide.day(z.get('d0')) or {}).get('L', []) if r['i'] == x['sid']), None)
-            out.append(dict(i=x['sid'], n=x.get('sidn') or x['sid'], b=r['n'] if r else 0, role=['计划买'], why=['开盘 %+.1f%%～%+.1f%% 才买' % (z['lo'] * 100, z['hi'] * 100)], line=z.get('line', ''), g=gene.brief(x['sid'], z['d0']) if z.get('d0') else None, e=hope.expect(r, bisect.bisect_left(tide.market()[0], z['d0'])) if r else None))
+            out.append(dict(i=x['sid'], n=x.get('sidn') or x['sid'], b=r['n'] if r else 0, role=['计划买'], why=['开盘 %+.1f%%～%+.1f%% 才买' % (z['lo'] * 100, z['hi'] * 100)], line=z.get('line', ''), lo=z['lo'], hi=z['hi'], g=gene.brief(x['sid'], z['d0']) if z.get('d0') else None, e=hope.expect(r, bisect.bisect_left(tide.market()[0], z['d0'])) if r else None))
     return out
 
 
@@ -233,6 +233,61 @@ def judge(z, L, d):
     if all(x['g'] is None for x in out):
         return None
     return dict(state='ok', d=d, L=out, m=m, mt=None if m is None else tide.tier(z.get('mass'), m), mn=len(G), done=bool(Y))
+
+
+# 9:25 开成这样，历史上当天后来怎样。2018 年以来 2178 天、11 万只次。整体开得弱比开得强好、单只不及的比超的好，2022 年以前和 2023 年以后都成立；正常那档两段正负不一样
+# 整体（不及、符合、超）：[天数, 昨天涨停的开盘买到收盘平均, 赚钱天数占比, 又涨停占比, 连板接力触板买次日开盘卖]
+# 单只（不及、符合、超）：[开盘买到收盘平均, 赚的占比, 又涨停占比]，开盘就涨停买不进的不算进前两项
+MORN = dict(all=[[560, .0013, .51, .18, -.0188], [1089, -.0013, .46, .22, -.0256], [529, -.0026, .44, .28, -.0273]], one=[[.0049, .478, .063], [-.0017, .464, .177], [-.0116, .463, .468]])
+
+
+def morning(d, plans=()):
+    """9:25 一页看完：前一天收盘定的预期，对照 d 那天的竞价。d 是 0 就看最近的一天，交易日开盘前是当天（等竞价）。"""
+    import bisect
+    from . import auc
+    o = dict(ok=tide.ready(), run=tide.st['run'], p=tide.st['p'], err=tide.st['err'])
+    if not o['ok']:
+        return o
+    ds, n, U = tide.market()[0], auc.bj(), D.universe()
+    now = auc._num(n)
+    days = sorted(set(ds[121:]) | {x for x in auc.dates() if x > ds[121]} | ({now} if n.weekday() < 5 and now not in auc._off else set()))
+    j = bisect.bisect_left(days, d) if d in days else len(days) - 1
+    t = days[j]
+    k = bisect.bisect_left(ds, t) - 1
+    o.update(d=t, now=t == now, d0=ds[k], prev=days[j - 1] if j else 0, next=days[j + 1] if j + 1 < len(days) else 0)
+    if max((x for x in D.calendar() if x < t), default=0) > ds[k]:      # 前一天的档案还没接上，不拿更早的凑数
+        return dict(o, stale=True)
+    w = lambda p: int(str(p.get('when') or '')[:10].replace('-', '') or 0)
+    P = [p for p in plans if ds[k] < w(p) <= t]
+    old = next((p for p in P if p.get('sheet') and p['sheet'].get('d0') == ds[k]), None)
+    z = old['sheet'] if old else sheet(k)
+    L = {x['i']: dict(x) for x in z['L']}
+    for s in sorted({str(p['when']) for p in P if p.get('sp')}):
+        for m in mine(dict(when=s), plans):
+            L[m['i']] = dict(L.get(m['i']) or m, lo=m['lo'], hi=m['hi'], buy=True)
+    L = list(L.values())
+    one, Y = opened(t)
+    q = judge(z, L, t)
+    o.update(tip=z.get('tip'), mass=z.get('mass'), saved=bool(old), do=z.get('do'), have=bool(q), M=MORN)
+    if not q:
+        return dict(o, L=L)
+    R = {r['i']: r for r in q['L']}
+    top = lambda i: (.2 if i[2:4] in ('30', '68') else .1) - .002       # 高开到涨停价，买不进
+    for x in L:
+        x['r'] = dict(R[x['i']], z=(R[x['i']]['g'] or 0) >= top(x['i']))
+    up = [r for r in tide.day(ds[k])['L'] if r['n']]
+    G = [(r['i'], g) for r in up for g in [one(r['i'])[0]] if g is not None]
+    ix = (auc.index(t) or {}).get('ix', {})
+    A = [a[2] / a[5] - 1 for i, a in ix.items() if a[2] and a[5] and U.get(i, {}).get('kind') == 'A']
+    T = []
+    for key, nm, v in group(tide.day(ds[k])['L'], ds[k]):
+        V = [g for r in v for g in [one(r['i'])[0]] if g is not None] if key else []
+        if len(V) >= 3:
+            T.append(dict(n=nm, m=round(sum(V) / len(V), 4), c=len(V), up=sum(g > 0 for g in V)))
+    B = [Y[i] for i, g in G if i in Y]
+    C = [(1 + Y[i]['chg']) / (1 + g) - 1 for i, g in G if i in Y and g < top(i)]
+    return dict(o, L=L, m=q['m'], mt=q['mt'], c=dict(n=len(G), up=sum(g > 0 for _, g in G), z=sum(g >= top(i) for i, g in G), low=sum(g <= -.05 for _, g in G)), ab=dict(up=sum(g > 0 for g in A), dn=sum(g < 0 for g in A)) if A else None,
+                auc=bool(ix), T=sorted(T, key=lambda x: -x['m']), res=dict(m=sum(C) / len(C) if C else None, up=sum(r['n'] > 0 for r in B), n=len(B)) if B else None)
 
 
 def nets(ids, d):
