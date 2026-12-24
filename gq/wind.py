@@ -104,22 +104,23 @@ def leaders(k, G=None):
 
 def sheet(k):
     """真实的盯盘表，存进交易计划用。"""
-    from . import gene
+    from . import gene, hope
     ds, U = tide.market()[0], D.universe()
     nm = lambda c: c[2:] if c[:2] == 'g:' else inds()[1].get(c, '')
     c = tide.cycle(k)
-    return dict(d0=ds[k], cyc=c and dict(c=c[0], f=tide.facts().get(c[0])), mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], g=gene.brief(r['i'], ds[k]), role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=tide.expect(r['n'], r['t'], r['yz'])) for r, a, y, c in leaders(k)])
+    return dict(d0=ds[k], cyc=c and dict(c=c[0], f=tide.facts().get(c[0])), mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], g=gene.brief(r['i'], ds[k]), role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=hope.expect(r, k)) for r, a, y, c in leaders(k)])
 
 
 def mine(p, plans):
     """同一天打算买的（交易计划里带开盘条件的），一起盯。"""
-    from . import gene
+    from . import gene, hope
+    import bisect
     out = []
     for x in plans:
         z = x.get('sp')
         if z and x.get('sid') and not x.get('done') and str(x.get('when'))[:10] == str(p.get('when'))[:10]:
             r = next((r for r in (tide.day(z.get('d0')) or {}).get('L', []) if r['i'] == x['sid']), None)
-            out.append(dict(i=x['sid'], n=x.get('sidn') or x['sid'], b=r['n'] if r else 0, role=['计划买'], why=['开盘 %+.1f%%～%+.1f%% 才买' % (z['lo'] * 100, z['hi'] * 100)], line=z.get('line', ''), g=gene.brief(x['sid'], z['d0']) if z.get('d0') else None, e=tide.expect(r['n'], r['t'], r['yz']) if r else None))
+            out.append(dict(i=x['sid'], n=x.get('sidn') or x['sid'], b=r['n'] if r else 0, role=['计划买'], why=['开盘 %+.1f%%～%+.1f%% 才买' % (z['lo'] * 100, z['hi'] * 100)], line=z.get('line', ''), g=gene.brief(x['sid'], z['d0']) if z.get('d0') else None, e=hope.expect(r, bisect.bisect_left(tide.market()[0], z['d0'])) if r else None))
     return out
 
 

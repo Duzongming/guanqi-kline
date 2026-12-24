@@ -51,6 +51,28 @@ class Trade(unittest.TestCase):
             self.assertEqual(G.follow(dict(p, when='2030-01-01'))['state'], 'wait')
             self.assertEqual(G.follow(dict(p, when=''))['state'], 'no')
 
+    def test_hope(self):
+        """动态三档：系数齐全、界线不会高过涨停价、条件越好界线越高、没有数据的不算。"""
+        from unittest import mock
+        from gq import hope
+        M = hope.model()
+        for a, (lo, hi) in M['L'].items():
+            self.assertLess(lo, hi)
+            self.assertEqual(len(M['T'][a]), 3)
+        r = dict(i='sz000001', n=1, yz=0, t=5)
+        def go(f, w, k):
+            with mock.patch.object(hope, 'look', lambda *a: (f, w, {'lim': .1})):
+                return hope.expect(r, k)
+        a = go({'龙虎榜': 3, '开板': 0}, dict(lhb='x', seal='x'), -1)
+        b = go({'龙虎榜': 0, '开板': 3}, dict(lhb='x', seal='x'), -2)
+        c = go({}, {}, -3)
+        self.assertGreater(a['lo'], c['lo'])
+        self.assertGreater(c['lo'], b['lo'])
+        self.assertLessEqual(a['hi'], .098)
+        self.assertEqual((c['s'], c['lo'], [x[2] for x in c['why']]), (0, c['l0'], [None] * len(c['why'])))
+        self.assertAlmostEqual(sum(x[2] or 0 for x in b['why']), b['s'], 3)
+        self.assertIsNone(hope.expect(dict(r, n=0), -4))
+
     def test_tier(self):
         """三档：正好压线算符合；没有同类统计就不分档。"""
         e = dict(lo=-.01, hi=.04)
