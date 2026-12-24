@@ -1,5 +1,5 @@
 """每天的集合竞价：9:25 以后把全部 A 股的一次取下来，存成一个文件（data/cache/auc_日期.bin）；到点自动取，收盘后自动补日线。
-9:25 到 9:30 之间取，报价里的量就是竞价成交量，是准的。错过了再取，只有撮合明细和开盘价：高开低开多的、成交额大的逐只补准，其余的量是最后一次撮合的估算。"""
+9:25 到 9:30 之间取，报价里有了量就是竞价成交量，是准的；报价还没给量，先用撮合明细的。错过了再取，只有撮合明细和开盘价：高开低开多的、成交额大的逐只补准，其余的量是最后一次撮合的估算。"""
 import concurrent.futures as cf
 import datetime as dt
 import json, os, struct, threading, time, zlib
@@ -8,7 +8,7 @@ from . import data as D, tdx, upd
 ON = True                                                # 手机的定时任务自己来调，见 android 的 app.py
 KEEP = 10 if os.environ.get('GQ_APP') else 20            # 留几天；更早的用到时再单只取
 MK = {'sz': 0, 'sh': 1, 'bj': 2}
-OPEN, BELL, CLOSE, FIX = 9 * 3600 + 25 * 60 + 15, 9 * 3600 + 30 * 60, 15 * 3600 + 120, 15 * 3600 + 36 * 60
+OPEN, SOON, BELL, CLOSE, FIX = 9 * 3600 + 25 * 60 + 15, 9 * 3600 + 26 * 60, 9 * 3600 + 30 * 60, 15 * 3600 + 120, 15 * 3600 + 36 * 60
 st = dict(run=False, p=0.0, err='', date=0, want=0, t=0.0)
 _l, _ix, _have, _off, _seen = threading.Lock(), {}, [None], set(), [0]
 
@@ -143,7 +143,9 @@ def grab(d):
     if d == _num(n) and len(Q) < len(L) // 3:            # 报价还停在前一天：今天休市或者还没开始
         return 0
     if live and sum(1 for q in Q.values() if q[2] is None) > len(Q) // 2:
-        return -1                                        # 报价里多数还没有竞价量：9:25 的结果还没出来，过一会再取
+        if _sec(n) < SOON or d in dates():
+            return -1                                    # 报价里多数还没有竞价量：9:25 的结果还没出来，过一会再取
+        live = False                                     # 等了一会还没有：先用撮合明细的，标成估算，报价有了量再换
     R, bad, done = {}, [0], [0]
 
     def one(i):
@@ -183,8 +185,8 @@ def grab(d):
         raise IOError('有很多只没取到，请检查网络')
     if len(R) < len(L) // 3:
         return -1 if Q else 0
-    if not live:
-        A = [i for i, (s, _) in R.items() if s[3] and (abs(s[0] / s[3] - 1) >= .03)]
+    if not live and not OPEN <= _sec(bj()) < BELL or d != _num(n):   # 开盘前逐只的还没有，不去问
+        A = [i for i, (s, _) in R.items() if s[3] and abs(s[0] / s[3] - 1) >= .0195]      # 抢筹从高开 2% 算起
         A += sorted(R, key=lambda i: -R[i][0][0] * R[i][0][1])[:100]
 
         def fix(i):
@@ -195,7 +197,7 @@ def grab(d):
             except (OSError, struct.error):
                 pass
         with cf.ThreadPoolExecutor(4 if D.EASE else 8) as ex:
-            list(ex.map(fix, list(dict.fromkeys(A))[:600]))
+            list(ex.map(fix, list(dict.fromkeys(A))[:900]))
     write(d, {i: (s, D.auc_join(b, (s[0], s[1]) if s[1] else None)) for i, (s, b) in R.items()}, live)
     for k in [k for k in list(D._mem) if isinstance(k[1], str) and k[1].startswith('aw_')]:
         D._mem.pop(k, None)
@@ -215,9 +217,18 @@ def bad(d):
     return sum(1 for r in ix if not r[3]) > len(ix) // 2
 
 
+def rough(d):
+    """存下来的几乎全是估算的量，没有准的。"""
+    v = index(d)
+    return bool(v and v['ix']) and sum(1 for r in v['ix'].values() if r[7]) <= len(v['ix']) // 100
+
+
 def _has(d, n):
-    """这天存好了；存坏了的开盘以后重取，每天最多 3 次。"""
+    """这天存好了；存坏了的开盘以后重取，每天最多 3 次。全是估算的，开盘前等报价有了量就换，收盘后再补一遍准的。"""
     if d not in dates():
+        return False
+    s = _sec(n)
+    if rough(d) and (OPEN <= s < BELL if d == _num(n) and s < CLOSE else _redo.get(-d, 0) < 3):
         return False
     return not ((d != _num(n) or _sec(n) >= BELL) and _redo.get(d, 0) < 3 and bad(d))
 
@@ -245,6 +256,8 @@ def _run(d):
     finally:
         if d in dates() and bad(d):
             _redo[d] = _redo.get(d, 0) + 1
+        if d in dates() and rough(d) and (d != _num(bj()) or _sec(bj()) >= CLOSE):
+            _redo[-d] = _redo.get(-d, 0) + 1
         st.update(run=False, t=time.time())
 
 

@@ -57,10 +57,26 @@ class T(unittest.TestCase):
         with mock.patch.object(A.D, 'book', lambda i, d: [(564, 57, 10.5, 0, 33)]), mock.patch.object(D, 'auc_final', lambda i, d: None), mock.patch.object(U, '_qt', lambda b: {i: q(10.5, 0, self.day) for i in b}):
             A._run(self.day)
             self.assertTrue(A.bad(self.day))
-            self.assertEqual(A.want(at(24, 9, 27)), 0)                 # 竞价期间不重取
             self.assertEqual(A.want(at(24, 10, 0)), self.day)          # 开盘后重取
             A._run(self.day); A._run(self.day)
             self.assertEqual(A.want(at(24, 10, 0)), 0)                 # 3 次还不行就算了
+
+    def test_rough(self):
+        """9:26 报价还没有量：先存估算的给人看，有了量换成准的；一直没有，收盘后补准。"""
+        z = mock.patch.object(U, '_qt', lambda b: {i: q(10.5, 0, self.day) for i in b})
+        self.now = at(24, 9, 26, 10)
+        with z:
+            A._run(self.day); v = A.index(self.day)
+            self.assertEqual(v['ix']['sh600000'][3], 28000); self.assertEqual(v['ix']['sh600000'][7], 0); self.assertFalse(v['live'])
+            self.assertEqual(A.want(), self.day); self.assertEqual(A.grab(self.day), -1)          # 已经有估算的：只看报价，不整个重取
+        self.assertEqual(A.want(at(24, 10, 0)), 0); self.assertEqual(A.want(at(24, 15, 3)), self.day)
+        A._run(self.day); self.assertEqual(A.index(self.day)['ix']['sh600000'][3], 30000); self.assertEqual(A.want(), 0)
+        self.assertEqual(A.want(at(24, 15, 3)), 0)
+        with z, mock.patch.object(D, 'auc_final', lambda i, d: None):                             # 补不到准的：3 次为止
+            self.now = at(24, 15, 3)
+            for k in range(3):
+                A._run(self.day)
+            self.assertTrue(A.rough(self.day)); self.assertEqual(A.want(), 0)
 
     def test_late(self):
         """开盘以后才取的：报价里的量不能当竞价的量，高开的另外补准。"""
