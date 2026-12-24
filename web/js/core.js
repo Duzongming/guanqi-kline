@@ -52,7 +52,7 @@ Q.acc = m => { m = m || Q.S.mode; const L = Q.B.accounts.filter(a => a.mode === 
 Q.reacc = async () => { Q.B = Object.assign(Q.B, await Q.api('boot')); };
 
 // 路由
-const DK = [['stock', '个股'], ['quiz', '练习册'], ['pk', '电脑PK'], ['hpk', '历史PK'], ['auct', '集合竞价'], ['signals', '形态选股'], ['wave', '妖股龙头'], ['pred', '涨跌预测'], ['tactic', '战法'], ['note', '复盘笔记'], ['plan', '交易计划'], ['diary', '实盘日记'], ['watch', '自选'], ['fav', '收藏']]; let clean = null;
+const DK = [['stock', '个股'], ['game', '短线实战'], ['quiz', '练习册'], ['pk', '电脑PK'], ['hpk', '历史PK'], ['auct', '集合竞价'], ['signals', '形态选股'], ['wave', '妖股龙头'], ['wind', '最强风口'], ['pred', '涨跌预测'], ['tactic', '战法'], ['note', '复盘笔记'], ['plan', '交易计划'], ['diary', '实盘日记'], ['watch', '自选'], ['fav', '收藏']]; let clean = null;
 Q.DK = DK; Q.go = h => { for (const t of $$('#toasts .toast')) if (/^正在/.test(t.textContent)) t.style.display = 'none'; if (location.hash === '#/' + h) render(); else location.hash = '#/' + h; };
 async function render() { const [n, ...a] = decodeURIComponent(location.hash.slice(2) || 'home').split('/'); if (clean) { try { clean(); } catch (e) { console.error(e); } clean = null; } $$('.pop').forEach(p => p.remove()); while (Q.mods.length) Q.mods[0].end(null); Q.nav(n, a[0]); const p0 = $('#page'), el = p0.cloneNode(false); p0.replaceWith(el);   // 每页换一个新容器：上一页晚到的内容写不进来
   el.innerHTML = '<div class="empty"><span class="spin"></span></div>'; try { const r = await (Q.R[n] || Q.R.home)(el, ...a); if (!el.isConnected) { if (typeof r === 'function') r(); return; } clean = typeof r === 'function' ? r : null; } catch (e) { if (!el.isConnected) return; console.error(e); el.innerHTML = '<div class="empty">' + esc(e.message) + '<br><br><a class="btn" href="#/home">回首页</a></div>'; } }

@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, seat, follow, wave, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, seat, follow, wave, game, wind, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -237,6 +237,41 @@ def lhbs(a):
         for d, m in S.items():
             r2['e'][ds[d]]['m'] = m
     return r2
+
+
+@api('wind')
+def winds(a):
+    """最强风口：某天的涨停股按题材分组。"""
+    if a.get('act') == 'seal':
+        L = [i for i in (a.get('L') or [])[:24] if i in D.universe()]
+        return wind.seals(L, I(a, 'd'))
+    return wind.page(a.get('d'))
+
+
+@api('game')
+def games(a):
+    """短线实战：连着过 20 天。"""
+    act = a.get('act')
+    if act == 'list':
+        return game.lists()
+    if act == 'new':
+        return game.new()
+    i = I(a, 'id')
+    if act == 'show':
+        return game.show(i)
+    if act == 'chart':
+        return game.chart(i, a.get('n'))
+    if act == 'lhb':
+        return game.lhbs(i, a.get('n'))
+    if act == 'auc':
+        return game.auc(i)
+    if act == 'seal':
+        return game.seals(i, a.get('L') or [])
+    if act == 'del':
+        game.load(i)
+        db.run("delete from items where id=? and kind='game'", i)
+        return {}
+    return game.step(i, dict(a, act='end' if act == 'end' else ''))
 
 
 @api('wave')

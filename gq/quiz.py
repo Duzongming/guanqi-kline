@@ -290,9 +290,9 @@ def _aufig(i, x, full):
     return o
 
 
-def bars(i, a, z, base=None):
+def bars(i, a, z, base=None, s=None):
     """第 a～z 根，价格按第 base 根复权（默认最后一根）。揭晓时接在后面的，要和前面用同一个 base，不然分红送股处会假跳空。"""
-    s = D.series(i, False)
+    s = s or D.series(i, False)
     f0 = s.factor[min(z if base is None else base, len(s.bars) - 1)]
     out = []
     w0 = None
@@ -396,8 +396,8 @@ def lhbs(qid, k):
     return onbars(i, a, x + AFT - 1 if q['done'] else x - au)
 
 
-def onbars(i, a, z):
-    s = D.series(i, False)
+def onbars(i, a, z, s=None):
+    s = s or D.series(i, False)
     at = {s.bars[y].date: y - a for y in range(a, min(z, len(s.bars) - 1) + 1)}
     P = lhb.Prof()
     return dict(v={at[d]: lhb.view(L, False, d, P) for d, L in lhb.of(i, max(at)).items() if d in at}, p=P.L)

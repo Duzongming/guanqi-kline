@@ -1,0 +1,93 @@
+"""短线实战：买卖、计划、周期规则、风口分组。"""
+import unittest
+from unittest import mock
+from gq import data as D, game as G, tide, wind
+from tests.test_wave import made
+
+
+def q(o, h, l, c, u=1.1, d=.9):
+    return dict(o=o, h=h, l=l, c=c, up=c >= u - 1e-6, dn=c <= d + 1e-6, u=u, d=d)
+
+
+X = dict(i='a', ind='', way='open', size=.5, lo=-.02, hi=.05, exit='board', stop=.05)
+
+
+class Trade(unittest.TestCase):
+    def test_fill(self):
+        self.assertIsNone(G.fill(q(1.1, 1.1, 1.1, 1.1), 'open')[0])            # 一字买不进
+        self.assertIsNone(G.fill(q(1.1, 1.1, 1.1, 1.1), 'board')[0])
+        self.assertEqual(G.fill(q(1.02, 1.1, 1.0, 1.05), 'open')[0], 1.02)
+        self.assertEqual(G.fill(q(1.02, 1.1, 1.0, 1.05), 'board')[0], 1.1)     # 炸板也算买到，不能只算封住的
+        self.assertIsNone(G.fill(q(1.02, 1.08, 1.0, 1.05), 'board')[0])
+        self.assertIsNone(G.fill(None, 'open')[0])
+
+    def test_money(self):
+        b = G.Book()
+        z = q(1.02, 1.1, 1.0, 1.05)
+        self.assertTrue(b.buy(X, z, 1, 1)[0])
+        b.close({'a': z})
+        self.assertAlmostEqual(b.eq[-1], 1 - .5 * G.FEE + .5 * (1.05 / 1.02 - 1), 9)
+        b.sell(b.H[0], .98, 2, '')
+        self.assertAlmostEqual(b.total(), 1 - .5 * (1 + G.FEE) + .5 / 1.02 * 1.05 * .98 * (1 - G.FEE - G.TAX), 9)
+
+    def test_due(self):
+        h = dict(X, t0=1, v=1.0, cost=1.0)
+        self.assertEqual(G.due(h, q(1, 1, .9, .92), 1, True), '')              # 当天买的卖不了
+        self.assertTrue(G.due(h, q(1, 1.1, 1, 1.05), 2, True))                 # 没封板
+        self.assertEqual(G.due(h, q(1, 1.1, 1, 1.1), 2, True), '')
+        self.assertEqual(G.due(dict(h, exit='stop'), q(1, 1, .9, .94), 2, True), '到止损了')
+
+    def test_num(self):
+        for v in ('nan', 'x', None, 9):
+            self.assertRaises(G.Reject, G.num, v, 0, 1, '仓位')
+
+
+class Tide(unittest.TestCase):
+    def test_cycle(self):
+        c = lambda H: tide.cycle(5, H=H)[0]
+        self.assertEqual(c([.3, .3, .3, .2, .2, .2]), '冰点')
+        self.assertEqual(c([.3, .3, .3, .45, .45, .45]), '启动')
+        self.assertEqual(c([.4, .4, .4, .6, .6, .6]), '发酵')
+        self.assertEqual(c([.6, .6, .6, .9, .9, .9]), '高潮')
+        self.assertEqual(c([.9, .9, .9, .6, .6, .6]), '分歧')
+        self.assertEqual(c([.6, .6, .6, .4, .4, .4]), '退潮')
+        self.assertIsNone(tide.cycle(5, H=[None] + [.5] * 5))
+
+    def test_past_only(self):
+        """改掉后面的日子，前面的温度和强度不能变。"""
+        import random
+        random.seed(3)
+        m = lambda: dict(up=random.randint(5, 99), top=random.randint(2, 9), ret=random.random(), lret=random.random(), jin=random.random(), down=random.randint(0, 50))
+        A = [m() for _ in range(300)]
+        B = A[:280] + [m() for _ in range(20)]
+        self.assertEqual(tide.heat(279, A), tide.heat(279, B))
+        self.assertEqual(tide.strong(279, A), tide.strong(279, B))
+
+    def test_rows(self):
+        s = made(['u', 'u', -.02, 'u'])
+        R = {x: r for x, _, _, _, r in tide.rows(s, 0) if r}
+        k = lambda x, n: R[x][tide.R.index(n)]
+        self.assertEqual([k(70, 'n'), k(71, 'n'), k(72, 'n'), k(72, 'p'), k(73, 'n')], [1, 2, 0, 2, 1])
+        self.assertEqual((k(73, 'dy'), k(73, 'bn')), (4, 3))                    # 4 天 3 板
+
+    def test_ladder(self):
+        r = lambda n, p, c: ['x', n, p, 1, 0, c, 0, 0, 0, 0, 0, 1, 1, 0, 0]
+        m = dict(zip(tide.M, tide.sums(1, 1, 0, [r(1, 0, .1), r(2, 1, .1), r(0, 1, -.05), r(3, 2, .1), r(7, 6, .1)])))
+        self.assertEqual(m['lad'], [1, 1, 1, 0, 1])
+        self.assertEqual(m['lr'], [None, .5, 1.0, None, 1.0])                   # 昨天没有三板，四板连板率是没有，不是 0
+        self.assertAlmostEqual(m['lret'], .1)
+
+
+class Wind(unittest.TestCase):
+    def test_group(self):
+        """一只只放一组，一只不少；还没有的题材不能用。"""
+        T = [('甲', 20200101, set('abc')), ('乙', 20300101, set('abcd')), ('丙', 20200101, set('cde') | {'z%d' % k for k in range(200)})]
+        L = [dict(i=c, n=1 + (c == 'b'), bn=1, amt=1) for c in 'abcdefg'] + [dict(i='h', n=0, bn=0, amt=1)]
+        with mock.patch.object(wind, '_gn', [T, {n: m for n, _, m in T}]), mock.patch.object(wind, '_ic', [({'d': 'T1', 'e': 'T1', 'f': 'T1'}, {'T1': '某业'})]):
+            g = wind.group(L, 20250101)
+            self.assertTrue(wind.has('g:甲', 'a') and wind.has('T1', 'e') and not wind.has('', 'a'))
+        self.assertEqual([(n, ''.join(r['i'] for r in v)) for _, n, v in g], [('甲', 'bac'), ('某业', 'def'), ('其他', 'g')])
+
+
+if __name__ == '__main__':
+    unittest.main()
