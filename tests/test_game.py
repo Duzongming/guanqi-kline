@@ -193,6 +193,27 @@ class Tide(unittest.TestCase):
         self.assertAlmostEqual((sum(v[:4]) + 1 - v[4]) / 5, w['now'], 2)
         self.assertEqual((w['h'], sorted(w['near'] + [c[0]])), (c[2], sorted(c[1])))
 
+    def test_score_past(self):
+        """成绩单里的提示只看当天和以前：后面的日子改了，前面的提示不变；还没有结果的不算。"""
+        import json, random, sqlite3, zlib
+        random.seed(11)
+        m = lambda: dict(up=random.randint(5, 99), top=random.randint(2, 9), ret=random.random(), jin=random.random(), gap=random.random(), down=random.randint(0, 50))
+        row = lambda i, n, p, chg, gap: [i, n, p, 1, 0, chg, gap, 5, 1, 0, 0, 1, 1, 0, 0]
+        A, ds = [m() for _ in range(300)], list(range(20250001, 20250301))
+        z = zlib.compress(json.dumps([row('a', 1, 0, .1, .02), row('b', 2, 1, .1, .05)]).encode())
+        c = sqlite3.connect(':memory:', check_same_thread=False)
+        c.execute('create table d(d integer, z blob)')
+        c.executemany('insert into d values(?,?)', [(d, z) for d in ds])
+        F = [0] * 6 + [{'0': [[0] * 5 + [t] for t in (0, None, 1, -1)]}]
+        def run(X):
+            with mock.patch.object(tide, 'market', lambda: (ds, X)), mock.patch.object(tide, '_facts', lambda: F), mock.patch.object(tide, 'con', lambda: c), mock.patch.object(tide, '_sc', [None, None]), mock.patch.object(tide, 'meta', lambda k: 1):
+                return tide.score(30)
+        S, T = run(A), run(A[:290] + [m() for _ in range(10)])
+        self.assertEqual([x for x in S if x['d'] < ds[290]], [x for x in T if x['d'] < ds[290]])
+        self.assertEqual((S[0]['d'], S[0]['w'], S[1]['w'][0] is not None), (ds[-2], None, True))
+        self.assertAlmostEqual(S[0]['q'], round((1.1 / 1.02 + 1.1 / 1.05) / 2 - 1, 4))
+        self.assertTrue(all((x['up'], x['no']) == (([2], [3]) if x['g'] == 0 else ([], [])) for x in S))
+
     def test_topped(self):
         r = lambda i, n, p, gap=0: [i, n, p, 1, 0, .1, gap]
         self.assertEqual([tide.topped(L) for L in ([], [r('a', 0, 5), r('b', 4, 3)], [r('a', 0, 5), r('b', 6, 5)], [r('a', 1, 0)])], [(0, False), (5, True), (5, False), (0, False)])

@@ -251,6 +251,8 @@ def winds(a):
         return {i: dict(s=s[i], n=n[i] if i in n else 0, g=gene.gene(i, I(a, 'd')), e=e[i], r=q and wind.verdict(i, e[i], *q)) for i in L}
     if a.get('act') == 'check':                          # 这天的预期第二天准不准，一天天要，界面好显示进度
         return dict(r=hope.check(I(a, 'd')) if tide.ready() else None)
+    if a.get('act') == 'score':                          # 提示卡说得准不准
+        return dict(L=tide.score(), n0=[w and w[2] for w in tide._facts()[6]['all']], rule=tide.RULE) if tide.ready() else dict(L=[])
     if a.get('act') == 'gene':
         i = a.get('i')
         if i not in D.universe():

@@ -500,6 +500,37 @@ def _top(k, c, S):
     return dict(n=n, now=m, br=False, day=S['day'], hold=S['hold']) if m >= TOP else None
 
 
+RULE, _sc = 20261224, [None, None]                       # 从这天的提示起，结果是定规则时还没发生的
+
+
+def score(n=250):
+    """提示卡最近 n 天说得准不准 → 从新到旧 [{d 哪天的提示, g 第几档, q 第二天涨停股开盘买到收盘的平均, w 四种打法触板买再过一天开盘卖, up 说亏得少的, no 说避开的}]。
+    提示只用到 d 那天；q、w 是后来的真实结果，还没有的是 None。"""
+    ds, X = market()
+    key = meta('t'), meta('last'), n
+    if _sc[0] == key:
+        return _sc[1]
+    F, a = _facts(), max(8, len(X) - n - 1)
+    H = [None] * len(X)
+    for k in range(max(0, a - 8), len(X)):
+        H[k] = heat(k, X)
+    with _l:
+        Z = {d: json.loads(zlib.decompress(z)) for d, z in con().execute('select d,z from d where d>=?', (ds[a],)).fetchall()}
+    out = []
+    for k in range(a, len(X) - 1):
+        if not cycle(k, X, H):
+            continue
+        g, L, N = grade(signs(k, X, H)), Z[ds[k]], Z[ds[k + 1]]
+        was = {r[0] for r in L if r[1]}
+        q = [(1 + r[5]) / (1 + r[6]) - 1 for r in N if r[0] in was and not r[4] and r[6] < .095]       # 开盘就涨停的买不进
+        W = _touch({r[0] for r in L if r[2] >= 2 and not r[1]}, N, Z[ds[k + 2]]) if k + 2 < len(X) else None
+        T = [w and w[5] for w in F[6].get(str(g), [None] * 4)]
+        if q:
+            out.append(dict(d=ds[k], g=g, q=round(sum(q) / len(q), 4), w=W and [x and round(x[0], 4) for x in W], up=[j for j in range(4) if T[j] == 1], no=[j for j in range(4) if T[j] == -1]))
+    _sc[:] = key, out[::-1]
+    return _sc[1]
+
+
 def _way(k, g, W):
     """[[打法, 当天够条件的只数（首板要第二天才知道，是 None）, 这一档的历史, 平常的历史]]"""
     L = day(market()[0][k])['L']
