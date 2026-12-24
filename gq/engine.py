@@ -2,7 +2,7 @@
 import math
 
 DEF = dict(lev=1, fee=0.0003, levfee=0.0003, mm=0.5, frac=False, t1=False, ban=False, short=False,
-           call=False, tp=0, sl=0, trail='', autosell=0, dp=2, ratio=1.0)
+           call=False, tp=0, sl=0, trail='', autosell=0, dp=2, ratio=1.0, step=1)      # step：数量最小一档，期货和指数本金不够时用 0.01
 EPS = 1e-7
 
 
@@ -84,7 +84,11 @@ class Book:
         if self.cfg['frac']:                             # B 规则实测：数量 = 本金×杠杆 /（价×(1+费率)）
             return self.avail * self.cfg['lev'] / (p * (1 + self.fee))
         x = max(0.0, self.avail) * self.cfg['ratio'] / (p * (1 / self.cfg['lev'] + self.fee))
-        return x if self.cfg['frac'] else math.floor(x + 1e-6)
+        return self.floor(x)
+
+    def floor(self, x):
+        s = self.cfg.get('step', 1)
+        return math.floor(x + 1e-6) if s == 1 else round(math.floor(x / s + 1e-6) * s, 6)
 
     def liqprice(self):
         L = self.cfg['lev']
@@ -214,7 +218,7 @@ class Book:
     def _qty(self, qty, mx, what='买入'):
         q = float(qty)
         if not self.cfg['frac']:
-            q = math.floor(q + 1e-6)
+            q = self.floor(q)
         if q <= 0:
             raise Reject('%s数量必须大于0' % what)
         if q > mx * (1 + 1e-9) + 1e-6:
@@ -389,7 +393,7 @@ class Book:
             net = (self.price - self.avg) * self.q - self.ofee
         return dict(equity=r2(self.equity), avail=r2(self.avail), q=self.q, avg=self.avg, price=self.price, value=r2(q * self.price), pnl=r2(net),
                     pnlrate=net / pay if pay else 0, realized=r2(-(self.cur['fee'] if self.cur else 0)), margin=r2(pay), keep=self.equity / pay if pay else 0,
-                    liq=L, closable=self.closable, hold=self.hold, frozen=self.frozen, held=r2(self.held), maxopen=self.maxopen(), winrate=len(w) / len(self.cycles) if self.cycles else 0,
+                    liq=L, closable=self.closable, hold=self.hold, frozen=self.frozen, held=r2(self.held), maxopen=self.maxopen(), step=self.cfg.get('step', 1), winrate=len(w) / len(self.cycles) if self.cycles else 0,
                     profit=r2(self.equity - self.start - self.added), rate=self.equity / (self.start + self.added) - 1 if self.start else 0, cost=self.cost, layer=self.layer, added=r2(self.added), orders=self.orders,
                     fills=self.fills[::-1][:200], cycles=self.cycles, curve=self.curve, start=self.start, lev=self.cfg['lev'], short=self.cfg['short'],
                     t0=self.cur['t0'] if self.cur else None, liqd=self.liq)

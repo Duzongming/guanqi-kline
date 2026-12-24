@@ -142,6 +142,8 @@ class Round:
         if cond in ('touch', 'daban'):
             self.sub = 'touch'
         self.book.price = self._bar(self.i)[0][3]
+        if mode == 'A' and kind in 'FI' and bal * self.book.cfg['lev'] < self.book.price * 10:
+            self.book.cfg['step'] = .01                  # 点位上万的指数、期货，本金连一份都买不起，改成可以买零点几份
         self._lim()
         if cond == 'zuot':
             self.book.t = self.i

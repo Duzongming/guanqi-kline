@@ -110,6 +110,17 @@ class T(unittest.TestCase):
         b = A(6245.41, lev=5); b.price = 3.43; b.open(1, 9090); b.protect('sl', 3.42); b.feed(3.41, 3.66, 3.41, 3.59)
         c = b.cycles[0]; self.assertEqual((c['pnl'], c['fee']), (-200.45, 18.65)); self.assertAlmostEqual(c['rate'], -.0321, 4)
 
+    def test_fraction_step(self):
+        b = A(); b.price = 19250.0
+        self.assertEqual(b.maxopen(), 0)
+        b = A(step=.01); b.price = 19250.0
+        self.assertEqual(b.maxopen(), .51)
+        b.open(1, .51); b.close(.17); self.assertAlmostEqual(b.q, .34, 6)
+        b.price = 19500.0; b.close(.34)
+        self.assertEqual((b.q, len(b.cycles)), (0, 1)); self.assertGreater(b.bal, 10000)
+        old = b.dump(); old['cfg'] = {k: v for k, v in old['cfg'].items() if k != 'step'}       # 旧存档没有这一项
+        self.assertEqual(Book.load(old).view()['step'], 1)
+
     def test_roundtrip_dump(self):
         b = A(); b.price = 5; b.open(1, 10); self.assertEqual(Book.load(b.dump()).view(), b.view())
 
