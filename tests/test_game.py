@@ -37,6 +37,26 @@ class Trade(unittest.TestCase):
         self.assertEqual(G.due(h, q(1, 1.1, 1, 1.1), 2, True), '')
         self.assertEqual(G.due(dict(h, exit='stop'), q(1, 1, .9, .94), 2, True), '到止损了')
 
+    def test_follow(self):
+        """真实计划对照：开盘范围、买没买到、第二天；还没到那天的只说等。"""
+        s = made([.02, 'u', -.03])                          # made 的开盘价等于昨收
+        with mock.patch.object(D, 'series', lambda i, net=True: s), mock.patch.object(tide, 'ready', lambda: False):
+            p = dict(sid='sh600001', when='2023-03-12', sp=dict(lo=-.02, hi=.05, way='open', b=1))
+            s.bars[:] = [b._replace(date=int((D.dt.date(2023, 1, 1) + D.dt.timedelta(days=k)).strftime('%Y%m%d'))) for k, b in enumerate(s.bars)]
+            r = G.follow(p)
+            self.assertEqual((r['state'], r['d'], r['fit']), ('ok', 20230312, True))
+            self.assertAlmostEqual(r['gain'], s.bars[70].c / s.bars[70].o - 1)
+            self.assertAlmostEqual(r['nx'][1], s.bars[71].c / s.bars[70].o - 1)
+            self.assertFalse(G.follow(dict(p, sp=dict(lo=.03, hi=.05)))['fit'])
+            self.assertEqual(G.follow(dict(p, when='2030-01-01'))['state'], 'wait')
+            self.assertEqual(G.follow(dict(p, when=''))['state'], 'no')
+
+    def test_tier(self):
+        """三档：正好压线算符合；没有同类统计就不分档。"""
+        e = dict(lo=-.01, hi=.04)
+        self.assertEqual([tide.tier(e, g) for g in (-.011, -.01, 0, .04, .041)], [0, 1, 1, 1, 2])
+        self.assertIsNone(tide.tier(None, .05))
+
     def test_num(self):
         for v in ('nan', 'x', None, 9):
             self.assertRaises(G.Reject, G.num, v, 0, 1, '仓位')

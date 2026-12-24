@@ -20,7 +20,10 @@ def at(i, d):
 
 def quote(i, d):
     """那天的 开、高、低、收（都除以昨收）、是不是涨停、跌停、涨停价倍数。停牌是 None。"""
-    s, x = at(i, d)
+    return quo(*at(i, d))
+
+
+def quo(s, x):
     if x is None or not s.ref[x]:
         return None
     b, r, l = s.bars[x], s.ref[x], s.limit[x]
@@ -76,6 +79,34 @@ class Book:
             if Q.get(h['i']):
                 h['v'] *= Q[h['i']]['c']
         b.eq.append(b.total())
+
+
+def follow(p):
+    """真实的交易计划到了那天怎样：{state, d 哪天, o 开, c 收, hi 最高, fit 开盘在不在范围里, buy 买没买到, no 原因, gain 买到收盘, nx 第二天开盘、收盘比买价, odds}"""
+    z = p.get('sp') or {}
+    try:
+        s, w = D.series(p['sid'], False), int(str(p.get('when') or '')[:10].replace('-', ''))
+    except Exception:
+        return dict(state='no')
+    x = bisect.bisect_left(s.bars, w, key=lambda b: b.date)
+    now, day = time.localtime(), int(time.strftime('%Y%m%d'))
+    if x >= len(s.bars) or s.bars[x].date == day and now.tm_hour * 60 + now.tm_min < 905:
+        from . import auc
+        r = (auc.index(w) or {}).get('ix', {}).get(p['sid'])      # 当天 9:25 以后先看竞价
+        if r and r[2] and r[5]:
+            g = r[2] / r[5] - 1
+            return dict(state='open', d=w, o=g, v=r[3] / r[6] if r[3] and r[6] else None, fit=z.get('lo', -1) - 1e-9 <= g <= z.get('hi', 1) + 1e-9)
+        return dict(state='wait')
+    q = quo(s, x)
+    if not q or D.dt.datetime.strptime(str(s.bars[x].date), '%Y%m%d') - D.dt.datetime.strptime(str(w), '%Y%m%d') > D.dt.timedelta(days=12):
+        return dict(state='no')                          # 停牌太久，不算那天的计划了
+    lo, hi = z.get('lo', -1), z.get('hi', 1)
+    b, no = fill(q, z.get('way') or 'open')
+    o = dict(state='ok', d=s.bars[x].date, o=q['o'] - 1, c=q['c'] - 1, hi=q['h'] - 1, up=bool(q['up']), fit=lo - 1e-9 <= q['o'] - 1 <= hi + 1e-9, no=no, gain=q['c'] / b - 1 if b else None, odds=tide.opened(z['b'], q['o'] - 1) if z.get('b') and tide.ready() else None)
+    y = quo(s, x + 1) if x + 1 < len(s.bars) and not (s.bars[x + 1].date == day and now.tm_hour * 60 + now.tm_min < 905) else None
+    if b and y:
+        o['nx'] = [q['c'] / b * y['o'] - 1, q['c'] / b * y['c'] - 1]
+    return o
 
 
 def due(h, q, t, tail):
@@ -153,13 +184,52 @@ def board(g, t):
             top[c] = max(top.get(c, 0), r['n'])
     J = [tide.day(q)['h'] for q in ds[k - 4:k + 1]]
     H = sorted((c for c, h in y['h'].items() if h[0]), key=lambda c: (-y['h'][c][0], -y['h'][c][1], -y['h'][c][2]))[:12]
-    rows = [dict(n=lab(g, r['i']), ind=ilab(g, ind.get(r['i'])), b=r['n'], p=r['p'], yz=r['yz'], hit=r['hit'], chg=r['chg'], t=r['t'], amt=r['amt'], g10=r['g10'], low=r['low'], dy=r['dy'], bn=r['bn'],
+    rows = [dict(n=lab(g, r['i']), ind=ilab(g, ind.get(r['i'])), b=r['n'], p=r['p'], yz=r['yz'], hit=r['hit'], chg=r['chg'], t=r['t'], amt=r['amt'], g10=r['g10'], low=r['low'], dy=r['dy'], bn=r['bn'], cap=tide.cap(r), lk=tide.like(r['n'], r['t'], r['yz']) if r['n'] else None,
                  lead=bool(r['n'] and r['n'] == top.get(ind.get(r['i'])) and (y['h'].get(ind.get(r['i'])) or [0])[0] >= 3)) for r in L]
-    G = [dict(n=glab(g, c), k=len(v), top=v[0]['n'], L=[lab(g, r['i']) for r in v]) for c, _, v in wind.group(y['L'], d)]
+    G = [dict(n=glab(g, c), k=len(v), top=v[0]['n'], L=[lab(g, r['i']) for r in v], **(wind.extra(c, k) if c else {})) for c, _, v in wind.group(y['L'], d)]
+    ix = tide.index(d)
+    tr = [dict({a: v for a, v in x.items() if a != 'd'}, c=x['c'] if j else None) for j, x in enumerate(tide.trend(k))]
     av = lambda q: round(S.mean(r['chg'] for r in q), 4) if q else None
     f = [r for r in L if r['n'] == 1]
-    return dict(mood=tide.mood(k), dd=[dict(n=lab(g, r['i']), ind=ilab(g, ind.get(r['i'])), chg=r['chg'], dd=r['dd']) for r in back[:30]], rows=rows, inds=[dict(n=ilab(g, c), up=y['h'][c][0], top=y['h'][c][1], chg=y['h'][c][2], n5=[(h.get(c) or [0])[0] for h in J]) for c in H], gn=G,
+    return dict(mood=tide.mood(k), sheet=eye(g, k), gates=tide.gates(), ix=ix and {a: ix[a] for a in ('c', 'v', 'v5')}, trend=tr, kings=[dict(n=lab(g, r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], dd=[dict(n=lab(g, r['i']), ind=ilab(g, ind.get(r['i'])), chg=r['chg'], dd=r['dd']) for r in back[:30]], rows=rows, inds=[dict(n=ilab(g, c), up=y['h'][c][0], top=y['h'][c][1], chg=y['h'][c][2], n5=[(h.get(c) or [0])[0] for h in J]) for c in H], gn=G,
                 hl=dict(hi=av([r for r in L if r['p'] >= 2]), hn=sum(r['p'] >= 2 for r in L), first=len(f), low=sum(r['low'] < .3 for r in f)))
+
+
+def look(g, t):
+    """昨晚的盯盘表，今天 9:25 落在哪一档。"""
+    k = bisect.bisect_left(tide.market()[0], g['ds'][t]) - 1
+    z = eye(g, k)
+    for x in z['L']:
+        q = quote(who(g, x['n']), g['ds'][t])
+        x['g'] = round(q['o'] - 1, 4) if q else None
+        x['t'] = tide.tier(x['e'], x['g']) if q else None
+    L = [r['gap'] for r in tide.day(g['ds'][t])['L'] if r['p']]
+    z['mt'] = tide.tier(z['mass'], sum(L) / len(L)) if L else None
+    return z
+
+
+def dawn(g, t):
+    """第 t 天 9:25 就能看到的：昨天涨停的、连板的、最高板的开得怎样，和前一天早上比。"""
+    def f(d):
+        L = [r for r in tide.day(d)['L'] if r['p']]
+        av = lambda q: round(S.mean(r['gap'] for r in q), 4) if q else None
+        return dict(n=len(L), gap=av(L), lian=av([r for r in L if r['p'] > 1]), low=round(sum(r['gap'] < 0 for r in L) / len(L), 3) if L else None), L
+    ds = tide.market()[0]
+    a = f(g['ds'][t])[0]
+    return dict(now=a, was=f(ds[bisect.bisect_left(ds, g['ds'][t]) - 1])[0], eye=look(g, t))
+
+
+def mates(g, t, x):
+    """同一条线上昨天涨停的，今天平均开多少 → [只数, 平均]。先看它所在的主线、备选，再看行业。"""
+    p = g['P'][t - 1]
+    key = next((k for k in (p['main'], p['sub'], x['ind']) if wind.has(k, x['i'])), '')
+    L = [r['gap'] for r in tide.day(g['ds'][t])['L'] if r['p'] and r['i'] != x['i'] and wind.has(key, r['i'])]
+    return [len(L), round(S.mean(L), 4)] if L else None
+
+
+def eye(g, k):
+    """明早 9:25 盯谁（代号）。"""
+    return dict(mass=tide.mass(k), L=[dict(n=lab(g, r['i']), b=r['n'], role=a, why=[w.replace('#', '「%s」' % glab(g, c[0])) for w in y], line=glab(g, c[0]) if c[0] else '', e=tide.expect(r['n'], r['t'], r['yz'])) for r, a, y, c in wind.leaders(k)])
 
 
 def rule(g, t):
@@ -199,11 +269,15 @@ def show(gid, g=None):
         p = g['P'][-1]
         o['plan'] = dict(c=p['c'], cap=p['cap'])
         o['back'] = back(g, t - 1)
+        if g['stage'] == 'tail':
+            j = bisect.bisect_left(tide.market()[0], g['ds'][t])
+            o['now'] = [{a: tide.market()[1][y][a] for a in ('up', 'down', 'zha', 'top', 'ret', 'lret')} for y in (j, j - 1)]
         if g['stage'] == 'open':
-            o['K'] = []
+            o['K'], o['dawn'] = [], dawn(g, t)
+            was = {r['i']: r['n'] for r in tide.day(g['ds'][t - 1])['L']}
             for x in p['K']:
                 q = quote(x['i'], g['ds'][t])
-                o['K'].append(dict(n=lab(g, x['i']), ind=ilab(g, x['ind']), gap=q['o'] - 1 if q else None, lo=x['lo'], hi=x['hi'], way=x['way'], size=x['size'], exit=x['exit'], stop=x['stop'],
+                o['K'].append(dict(n=lab(g, x['i']), ind=ilab(g, x['ind']), gap=q['o'] - 1 if q else None, lo=x['lo'], hi=x['hi'], way=x['way'], size=x['size'], exit=x['exit'], stop=x['stop'], b=was.get(x['i'], 0), mates=mates(g, t, x), odds=tide.opened(was[x['i']], q['o'] - 1) if q and was.get(x['i']) else None,
                                    fit=bool(q) and x['lo'] - 1e-9 <= q['o'] - 1 <= x['hi'] + 1e-9, no='停牌' if not q else '开盘就涨停' if x['way'] == 'open' and q['o'] >= q['u'] - 1e-6 else ''))
     if len(g['lab']) != n:
         save(gid, g)
@@ -261,7 +335,7 @@ def plan(g, b, a):
         lo, hi = num(x.get('lo'), -.3, .3, '低开下限'), num(x.get('hi'), -.3, .3, '高开上限')
         if lo > hi:
             raise Reject('开盘范围写反了')
-        K.append(dict(i=i, ind=ind.get(i, ''), way=x['way'], exit=x['exit'], lo=lo, hi=hi, size=num(x.get('size'), .05, 1, '仓位'), stop=num(x.get('stop'), .01, .5, '止损')))
+        K.append(dict(i=i, ind=ind.get(i, ''), way=x['way'], exit=x['exit'], lo=lo, hi=hi, size=num(x.get('size'), .05, 1, '仓位'), stop=num(x.get('stop'), .01, .5, '止损'), note=str(x.get('note') or '').strip()[:60]))
     g['P'].append(dict(c=c, cap=cap, main=il.get(a.get('main'), ''), sub=il.get(a.get('sub'), ''), K=K, acts=[]))
     g['t'] += 1
     g['msg'] = []
@@ -429,6 +503,26 @@ def blame(g, x):
     return '正常', '每一步都没错，属于正常亏损'
 
 
+def seen(g, x):
+    """一笔买卖的当时和后来：当时几板、周期、竞价、理由；拿着时最多赚过多少，卖了以后 3 天又怎样。"""
+    s, j = at(x['i'], g['ds'][x['t0']])
+    e = at(x['i'], g['ds'][x['t1']])[1]
+    p, r = g['P'][x['t0'] - 1], rule(g, x['t0'] - 1)
+    b = next((y['n'] for y in tide.day(g['ds'][x['t0'] - 1])['L'] if y['i'] == x['i']), 0)
+    o = dict(b=b, c=p['c'], rule=r and r['c'], ok=bool(r and p['c'] in r['ok']), gap=x['gap'], lo=x['lo'], hi=x['hi'], line=next((real(k) for k in (p['main'], p['sub']) if wind.has(k, x['i'])), ''),
+             note=next((k.get('note', '') for k in p['K'] if k['i'] == x['i']), ''), odds=tide.opened(b, x['gap']) if b else None)
+    if j is None or e is None:
+        return o
+    f = lambda y, v: v * s.factor[y]
+    buy = f(j, s.bars[j].o if x['way'] == 'open' else s.limit[j][0])
+    out = f(e, s.bars[e].o if '开盘' in x['why'] else s.bars[e].c)
+    if e > j:
+        o['best'] = round(max(f(y, s.bars[y].h) for y in range(j + 1, e + 1)) / buy - 1, 4)      # 当天买的当天卖不了，从第二天算
+    if e + 3 < len(s.bars):
+        o['aft'] = [round(f(e + 3, s.bars[e + 3].c) / out - 1, 4), round(max(f(y, s.bars[y].h) for y in range(e + 1, e + 4)) / out - 1, 4)]
+    return o
+
+
 def finish(g):
     b, T = Book(g['b']), g['t']
     if g['stage'] in ('open', 'tail'):                   # 中途结束：这天没走完，不算
@@ -468,8 +562,13 @@ def finish(g):
     for x in b.T:
         gain = x['got'] / x['cost'] - 1
         w = blame(g, x) if gain < 0 else None
-        s, j = at(x['i'], g['ds'][x['t0']])
-        TT.append(dict(i=x['i'], name=U[x['i']]['name'], code=lab(g, x['i']), ind=nm.get(x['ind'], ''), t0=x['t0'], t1=x['t1'], d0=g['ds'][x['t0']], d1=g['ds'][x['t1']], gain=round(gain, 4), pnl=round(x['got'] - x['cost'], 5), way=x['way'], why=x['why'], blame=w))
+        TT.append(dict(seen(g, x), i=x['i'], name=U[x['i']]['name'], code=lab(g, x['i']), ind=nm.get(x['ind'], ''), t0=x['t0'], t1=x['t1'], d0=g['ds'][x['t0']], d1=g['ds'][x['t1']], gain=round(gain, 4), pnl=round(x['got'] - x['cost'], 5), way=x['way'], why=x['why'], blame=w))
+    miss = []
+    for t in range(1, T + 1):
+        for x, (i, act, why) in zip(g['P'][t - 1]['K'], g['P'][t - 1]['acts']):
+            q = quote(i, g['ds'][t])
+            if act != 'buy' and q:
+                miss.append(dict(i=i, name=U[i]['name'], d=g['ds'][t], act=act, why=why, gap=q['o'] - 1, fit=x['lo'] - 1e-9 <= q['o'] - 1 <= x['hi'] + 1e-9, c=q['c'] / q['o'] - 1, up=bool(q['up']), note=x.get('note', '')))
     W = {}
     for x in TT:
         if x['blame']:
@@ -477,7 +576,7 @@ def finish(g):
             q[0] += 1
             q[1] = round(q[1] + x['pnl'], 5)
     g['b'] = b.dump()
-    g['r'] = dict(d0=g['ds'][0], d1=g['ds'][T], n=T, eq=b.eq, gain=b.eq[-1] - 1, plan=strict(g), top=tops(g), trades=TT, wrong=W, days=days,
+    g['r'] = dict(d0=g['ds'][0], d1=g['ds'][T], n=T, eq=b.eq, gain=b.eq[-1] - 1, plan=strict(g), top=tops(g), trades=TT, wrong=W, days=days, miss=miss,
                   score=dict(周期=sc(A['cyc'], 5), 仓位=sc(A['pos'], 5), 方向=sc(A['dirs'], 3), 选股=sc(A['pick'], 3), 纪律=sc(C, 3)), bad=[c for c in g['ck'] if c[2] < 1])
     g.update(done=True, stage='done', H=[])
 
@@ -526,7 +625,9 @@ def seals(gid, L):
     if g['stage'] != 'plan':
         return {}
     I = {who(g, n): n for n in L[:24]}
-    return {I[i]: v for i, v in wind.seals(list(I), g['ds'][g['t']]).items()}
+    d = g['ds'][g['t']]
+    s, n = wind.seals(list(I), d), wind.nets(list(I), d)
+    return {x: dict(s=s[i], n=n[i] if i in n else 0) for i, x in I.items()}
 
 
 def lists():

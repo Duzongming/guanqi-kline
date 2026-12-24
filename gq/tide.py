@@ -260,22 +260,144 @@ def cycle(k, X=None, H=None):
     return name(h, up), sorted(ok, key=CYC.index), round(h, 3), round(up, 3)
 
 
-_ft = [None]
+_ft, _fl, _ix = [None], threading.Lock(), {}
+
+
+def turn(t):
+    """换手分档"""
+    return sum(t >= x for x in (3, 8, 15, 25))
+
+
+def gate(g):
+    """开盘涨跌分档"""
+    return sum(g >= x - 1e-9 for x in (-.03, 0, .03, .06))
+
+
+TURN, GATE = ('3% 以下', '3%～8%', '8%～15%', '15%～25%', '25% 以上'), ('低开 3% 以上', '低开不到 3%', '高开不到 3%', '高开 3%～6%', '高开 6% 以上')
+
+
+def _facts():
+    """把 2018 年以来每天的涨停股和它第二天对上，一次算出三张表。"""
+    with _fl:
+        if _ft[0] is None or _ft[0][0] != (meta('t'), meta('last')):
+            key = meta('t'), meta('last')
+            ds, X = market()
+            H = [heat(k, X) for k in range(len(X))]
+            with _l:
+                Z = dict(con().execute('select d,z from d where d>=20180101').fetchall())
+            R, A, B, was = {}, {}, {}, None
+            for k in range(bisect.bisect_left(ds, 20180101), len(X)):
+                L = json.loads(zlib.decompress(Z[ds[k]]))
+                if was:
+                    c, q = cycle(k - 1, X, H) if k > 6 else None, []
+                    for r in L:
+                        y = was.get(r[0])
+                        if not y:
+                            continue
+                        b = (1 + r[5]) / (1 + r[6]) - 1 if not r[4] and r[6] < .095 else None      # 能买到的，开盘买、收盘看
+                        n, v = min(y[1], 4), (r[6], r[1] > 0, b)
+                        A.setdefault((n, 'yz' if y[4] else turn(y[7])), []).append(v)
+                        if b is not None:
+                            q.append(b)
+                            B.setdefault((n, gate(r[6])), []).append(v)
+                    if c and q:
+                        m = X[k]
+                        R.setdefault(c[0], []).append((m['gap'], m['ret'], m['jin'], sum(q) / len(q), sum(q) > 0, X[k - 1]['up'], X[k - 1]['zha']))
+                was = {r[0]: r for r in L if r[1]}
+            mean = lambda L, j: round(sum(x[j] for x in L) / len(L), 4)
+
+            def cut(L):
+                b = [x[2] for x in L if x[2] is not None]
+                return [len(L), mean(L, 0), mean(L, 1), round(sum(b) / len(b), 4) if b else None, round(sum(x > 0 for x in b) / len(b), 3) if b else None]
+
+            def three(L):
+                g = sorted(x[0] for x in L)
+                lo, hi = g[len(g) // 4], min(g[len(g) * 3 // 4], .0949)      # 接近涨停开的都算超预期
+                P = [[], [], []]
+                for x in L:
+                    P[0 if x[0] < lo else 2 if x[0] > hi else 1].append(x)
+                return dict(lo=lo, hi=hi, T=[[c[0], c[2], c[3], c[4]] if len(p) >= 20 else None for p in P for c in [cut(p) if p else None]])
+            _ft[0] = key, {c: [len(L)] + [mean(L, j) for j in range(5)] + [round(sum(x[5] for x in L) / max(1, sum(x[5] + x[6] for x in L)), 3)] for c, L in R.items()}, {k: cut(L) for k, L in A.items()}, {k: cut(L) for k, L in B.items()}, {k: three(L) for k, L in A.items() if len(L) >= 100}
+        return _ft[0]
 
 
 def facts():
     """每种周期的下一天实际怎样 → {周期: [天数, 涨停股第二天平均高开, 平均涨跌, 连板率, 能买到的开盘买到收盘, 这样赚钱的天数占比, 触板封住的比例]}，2018 年起。"""
-    if _ft[0] is None or _ft[0][0] != meta('t'):
-        ds, X = market()
-        H = [heat(k, X) for k in range(len(X))]
-        with _l:
-            Z = dict(con().execute('select d,z from d where d>=20180101').fetchall())
-        R = {}
-        for k in range(bisect.bisect_left(ds, 20180101), len(X) - 1):
-            c = cycle(k, X, H) if k > 5 else None
-            if c:
-                q = [(1 + r[5]) / (1 + r[6]) - 1 for r in json.loads(zlib.decompress(Z[ds[k + 1]])) if r[2] and not r[4] and r[6] < .095]
-                if q:
-                    R.setdefault(c[0], []).append((X[k + 1]['gap'], X[k + 1]['ret'], X[k + 1]['jin'], sum(q) / len(q), sum(q) > 0, X[k]['up'], X[k]['zha']))
-        _ft[0] = meta('t'), {c: [len(L)] + [round(sum(x[j] for x in L) / len(L), 4) for j in range(5)] + [round(sum(x[5] for x in L) / max(1, sum(x[5] + x[6] for x in L)), 3)] for c, L in R.items()}
-    return _ft[0][1]
+    return _facts()[1]
+
+
+def like(n, t, yz):
+    """同样板数、同样换手的涨停股，第二天 → [多少次, 平均高开, 连板率, 能买到的开盘买到收盘, 这样赚钱的占比]；不到 100 次的不给。"""
+    r = _facts()[2].get((min(n, 4), 'yz' if yz else turn(t)))
+    return r if r and r[0] >= 100 else None
+
+
+def opened(n, g):
+    """同样板数、开盘涨跌差不多的，当天 → 同上"""
+    r = _facts()[3].get((min(n, 4), gate(g)))
+    return r and dict(t=GATE[gate(g)], v=r) if r and r[0] >= 100 else None
+
+
+# 竞价量占前一天全天成交量的多少算小、算大：2019 年以来抽了 1157 个涨停股的次日竞价，取最小、最大的四分之一为界。首板、2 板、3 板以上
+AUV = {1: (.022, .06), 2: (.027, .085), 3: (.03, .09)}
+
+
+def expect(n, t, yz):
+    """这种涨停股第二天开盘的预期：历史上开得最低的四分之一算不及预期，最高的四分之一算超预期。
+    → {lo, hi 两条界线, v 竞价量两条界线, T [不及, 符合, 超]，每档 [多少次, 又涨停, 能买到的开盘买到收盘, 赚的占比]}；不到 100 次的不给。"""
+    r = _facts()[4].get((min(n, 4), 'yz' if yz else turn(t))) if n else None
+    return r and dict(r, v=AUV[min(n, 3)])
+
+
+def tier(e, g):
+    """开盘涨跌 g 落在哪一档：0 不及，1 符合，2 超"""
+    return None if not e else 0 if g < e['lo'] - 1e-9 else 2 if g > e['hi'] + 1e-9 else 1
+
+
+def mass(k):
+    """第 k 天的涨停股，第二天整体平均开多少算不及、算超：看之前 250 天。"""
+    L = sorted(x['gap'] for x in market()[1][max(0, k - 249):k + 1])
+    return dict(lo=round(L[len(L) // 4], 4), hi=round(L[len(L) * 3 // 4], 4)) if len(L) >= 100 else None
+
+
+def gates():
+    """{几板: [[开盘怎样, 统计]]}：不同开法历史上怎样，写计划时看。"""
+    return {n: [[GATE[g], _facts()[3].get((n, g))] for g in range(5)] for n in range(1, 5)}
+
+
+def index(d):
+    """大盘那天：{c 上证涨跌, a 沪深成交额(亿), v 比前一天, v5 比前 5 天平均}；没有是 None。"""
+    if d not in _ix:
+        try:
+            S = [D.daily(i) for i in ('sh000001', 'sz399001')]
+            P = [{b.date: j for j, b in enumerate(B)} for B in S]
+            j = [p[d] for p in P]
+            am = lambda o: sum(B[x - o].amt for B, x in zip(S, j)) / 1e8
+            _ix[d] = dict(c=round(S[0][j[0]].c / S[0][j[0] - 1].c - 1, 4), a=round(am(0)), v=round(am(0) / am(1) - 1, 3), v5=round(am(0) / (sum(am(o) for o in range(1, 6)) / 5) - 1, 3)) if min(j) > 5 else None
+        except Exception:
+            return None
+    return _ix[d]
+
+
+def trend(k, n=10):
+    """最近 n 天，一天一行，从近到远。周期只给到前一天，当天的留给人判断。"""
+    X, ds, out = market()[1], market()[0], []
+    for j in range(k, max(-1, k - n), -1):
+        m, c = X[j], cycle(j) if j > 5 else None
+        out.append(dict(d=ds[j], up=m['up'], down=m['down'], broke=broke(m), top=m['top'], lian=m['lian'], ret=m['ret'], lret=m['lret'], c=c and c[0]))
+    return out
+
+
+def kings(k):
+    """前一天最高的几只，今天怎样 → [行]"""
+    ds = market()[0]
+    if not k:
+        return []
+    L = [r for r in day(ds[k])['L'] if r['p']]
+    n = max((r['p'] for r in L), default=0)
+    return [r for r in L if r['p'] == n][:5] if n > 1 else []
+
+
+def cap(r):
+    """流通市值(亿)：成交额 ÷ 换手"""
+    return round(r['amt'] / r['t'] * 100, 1) if r['t'] else None

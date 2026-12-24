@@ -64,6 +64,109 @@ def group(L, d):
     return out + ([('', '其他', sorted(rest, key=up))] if rest else [])
 
 
+def extra(key, k):
+    """这条线：最近 5 天每天涨停几只、连着几天有 3 只以上、今天炸了几只、昨天涨停的今天平均涨跌。"""
+    ds, r = tide.market()[0], {}
+    J = [tide.day(d)['L'] for d in ds[max(0, k - 9):k + 1]]
+    n = [sum(1 for r in L if r['n'] and has(key, r['i'])) for L in J]
+    hot = 0
+    for x in reversed(n):
+        if x < 3:
+            break
+        hot += 1
+    t = [r for r in J[-1] if has(key, r['i'])]
+    p = [r['chg'] for r in t if r['p']]
+    return dict(n5=n[-5:], hot=hot, zha=sum(r['hit'] and not r['n'] for r in t), ret=round(sum(p) / len(p), 4) if p else None, pn=len(p))
+
+
+def leaders(k, G=None):
+    """第 k 天收盘后，第二天 9:25 该盯谁 → [(行, [角色], [为什么], 这条线的名字 key)]：最高板、几条主线领头的、刚断板的高位股。只用到当天。"""
+    ds = tide.market()[0]
+    y = tide.day(ds[k])['L']
+    G = G if G is not None else group(y, ds[k])
+    out = {}
+
+    def add(r, role, why, key=''):
+        o = out.setdefault(r['i'], (r, [], [], [key]))
+        o[1].append(role)
+        o[2].append(why)
+        o[3][0] = o[3][0] or key
+    up = sorted((r for r in y if r['n']), key=lambda r: (-r['n'], -r['amt'], r['i']))
+    if up and up[0]['n'] > 1:
+        for r in [r for r in up if r['n'] == up[0]['n']][:2]:
+            add(r, '最高板', '全市场最高 %d 板，看高度还能不能往上走' % r['n'])
+    for key, n, v in [g for g in G if g[0]][:4]:
+        add(v[0], '领头', '#涨停 %d 只，它领头，看这条线还热不热' % len(v), key)
+    for r in [r for r in tide.kings(k) if not r['n']][:1]:
+        add(r, '断板', '昨天最高的 %d 板今天断了，看高位还有没有人接' % r['p'])
+    return list(out.values())
+
+
+def sheet(k):
+    """真实的盯盘表，存进交易计划用。"""
+    ds, U = tide.market()[0], D.universe()
+    nm = lambda c: c[2:] if c[:2] == 'g:' else inds()[1].get(c, '')
+    return dict(d0=ds[k], mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=tide.expect(r['n'], r['t'], r['yz'])) for r, a, y, c in leaders(k)])
+
+
+def mine(p, plans):
+    """同一天打算买的（交易计划里带开盘条件的），一起盯。"""
+    out = []
+    for x in plans:
+        z = x.get('sp')
+        if z and x.get('sid') and not x.get('done') and str(x.get('when'))[:10] == str(p.get('when'))[:10]:
+            r = next((r for r in (tide.day(z.get('d0')) or {}).get('L', []) if r['i'] == x['sid']), None)
+            out.append(dict(i=x['sid'], n=x.get('sidn') or x['sid'], b=r['n'] if r else 0, role=['计划买'], why=['开盘 %+.1f%%～%+.1f%% 才买' % (z['lo'] * 100, z['hi'] * 100)], line=z.get('line', ''), e=tide.expect(r['n'], r['t'], r['yz']) if r else None))
+    return out
+
+
+def compare(p, plans=()):
+    """盯盘表到了那天 9:25 落在哪一档。有当天集合竞价就用竞价，没有就用日线的开盘价；都没有就还在等。"""
+    from . import auc
+    z, me = p['sheet'], mine(p, plans)
+    wait = dict(state='wait', mine=me)
+    w = int(str(p.get('when') or '')[:10].replace('-', '') or 0)
+    ds = tide.market()[0]
+    d = next((x for x in ds if x >= w), 0) if w else 0
+    if not d:
+        d = next((x for x in sorted(auc.dates()) if x >= w), 0) if w else 0
+    if not d or d <= z['d0']:
+        return wait
+    ix = (auc.index(d) or {}).get('ix', {})
+    Y = {r['i']: r for r in (tide.day(d) or {}).get('L', [])} if d <= ds[-1] else {}
+
+    def one(i):
+        a = ix.get(i)
+        if a and a[2] and a[5]:
+            return a[2] / a[5] - 1, a[3] / a[6] if a[3] and a[6] else None
+        return (Y[i]['gap'], None) if i in Y else (None, None)
+    out = []
+    for x in z['L'] + [m for m in me if all(m['i'] != y['i'] for y in z['L'])]:
+        g, v = one(x['i'])
+        r, e = Y.get(x['i']), x.get('e')
+        out.append(dict(i=x['i'], g=g, v=v, t=None if g is None else tide.tier(e, g), vt=None if v is None or not e else 0 if v < e['v'][0] else 2 if v > e['v'][1] else 1, c=r and r['chg'], b=r and r['n']))
+    G = [g for r in tide.day(z['d0'])['L'] if r['n'] for g in [one(r['i'])[0]] if g is not None] if z['d0'] in ds else []
+    m = sum(G) / len(G) if G else None
+    if all(x['g'] is None for x in out):
+        return wait
+    return dict(state='ok', mine=me, d=d, L=out, m=m, mt=None if m is None else tide.tier(z.get('mass'), m), mn=len(G), done=bool(Y))
+
+
+def nets(ids, d):
+    """{id: 那天龙虎榜净买(元)}；没上榜是 None。榜单底子还没补到那天的，一律不给，不假装没上榜。"""
+    from . import lhb
+    if lhb.whole() < d:
+        return {}
+    out = {}
+    for i in ids:
+        try:
+            L = [q for q in lhb.of(i, d).get(d) or [] if q['d'] == 1] or lhb.of(i, d).get(d) or []
+            out[i] = [L[0]['b'] - L[0]['s'], L[0]['d']] if L else None
+        except Exception:
+            pass
+    return out
+
+
 def seals(ids, d):
     """{id: [开盘后第几分钟头一次封上, 开过几次, 收盘封没封]}；没有分时的是 None。一次别太多，要联网取。"""
     from . import wave
@@ -106,7 +209,8 @@ def page(d=None):
     import bisect
     k = max(0, min(len(ds) - 1, bisect.bisect_right(ds, int(d)) - 1)) if d else len(ds) - 1
     y, U, (ind, nm) = tide.day(ds[k]), D.universe(), inds()
-    G = [dict(n=n, L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), **{a: r[a] for a in ('dy', 'bn', 'yz', 'chg', 't', 'amt')}, b=r['n']) for r in v]) for _, n, v in group(y['L'], ds[k])]
+    G = [dict(n=n, L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), **{a: r[a] for a in ('dy', 'bn', 'yz', 'chg', 't', 'amt', 'g10')}, b=r['n'], cap=tide.cap(r), lk=tide.like(r['n'], r['t'], r['yz'])) for r in v], **(extra(c, k) if c else {})) for c, n, v in group(y['L'], ds[k])]
+    nmof = lambda i: U.get(i, {}).get('name', i)
     c = tide.cycle(k)
-    return dict(o, d=ds[k], prev=ds[k - 1] if k else 0, next=ds[k + 1] if k + 1 < len(ds) else 0, last=ds[-1], first=ds[0], mood=tide.mood(k), days=ds[max(0, k - 55):k + 1], g=G,
+    return dict(o, d=ds[k], prev=ds[k - 1] if k else 0, next=ds[k + 1] if k + 1 < len(ds) else 0, last=ds[-1], first=ds[0], mood=tide.mood(k), sheet=sheet(k), gates=tide.gates(), ix=tide.index(ds[k]), trend=tide.trend(k), kings=[dict(i=r['i'], n=nmof(r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], days=ds[max(0, k - 55):k + 1], g=G,
                 dd=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), chg=r['chg'], dd=r['dd']) for r in sorted(y['L'], key=lambda r: r['dd']) if r['dd'] <= tide.DD][:50], cyc=c and dict(c=c[0], h=c[2]))

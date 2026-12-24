@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, seat, follow, wave, game, wind, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, seat, follow, wave, game, wind, tide, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -244,7 +244,8 @@ def winds(a):
     """最强风口：某天的涨停股按题材分组。"""
     if a.get('act') == 'seal':
         L = [i for i in (a.get('L') or [])[:24] if i in D.universe()]
-        return wind.seals(L, I(a, 'd'))
+        s, n = wind.seals(L, I(a, 'd')), wind.nets(L, I(a, 'd'))
+        return {i: dict(s=s[i], n=n[i] if i in n else 0) for i in L}
     return wind.page(a.get('d'))
 
 
@@ -662,6 +663,7 @@ def items(a):
     act = a.get('act')
     if act == 'save':
         d = a.get('data') or {}
+        d.pop('chk', None)
         d.pop('last', None)                              # 读的时候附上的现价，不存
         if k == 'pred' and not a.get('iid'):
             s = D.series(d['sid'], False)
@@ -696,7 +698,7 @@ def items(a):
         return dict(rows=out, sum=dict(n=len(out), done=len(f), win=sum(p['win'] for p in f) / len(f) if f else None, avg=sum(p['r'] for p in f) / len(f) if f else None, days=sum(int(p['days']) for p in out) / len(out) if out else None))
     if k in ('plan', 'diary'):
         now = {i: signals.last(i) for i in {p.get('sid') for p in out} if i}
-        out = [dict(p, last=now.get(p.get('sid'))) for p in out]
+        out = [dict(p, last=now.get(p.get('sid')), **(dict(chk=game.follow(p)) if p.get('sp') else dict(chk=wind.compare(p, out)) if p.get('sheet') and tide.ready() else {})) for p in out]
     return dict(rows=out)
 
 

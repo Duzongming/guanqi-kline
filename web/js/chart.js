@@ -204,8 +204,8 @@ class Cell {
     const st = this.st, o = st.o, A0 = q.au || [], an = st.aut !== undefined && k === st.cur && A0.length > 2; if (an) { const L = A0.filter(z => z[0] <= st.aut), e = L[L.length - 1] || A0[0]; q = Object.assign({}, q, { m: [], au: L.length ? L : [e], open: e[1] }); }
     const W = this.pw, H = this.H, bot = 18, V = q.m, n = q.n || 240, tt = q.tt, pre = q.pre, hd = st.hide, L = (s, d) => x.setLineDash(d || []);
     const AU = o.auct !== false && q.au || [], way = AU.length > 2 || an, bk = way && A0[0][3] !== undefined, au = o.auct === false || tt0(q) ? 0 : this.slim && way ? (W < 520 ? Math.min(200, W * .4) : Math.max(64, Math.min(150, W * .22))) : bk ? (W < 520 ? Math.min(220, W * .42) : Math.max(84, Math.min(200, W * .3))) : AU.length ? Math.max(66, Math.min(88, W * .16)) : W < 320 ? 16 : 26, ax = t => 3 + (au - 6) * t / 10, av0 = AU.length ? AU[AU.length - 1][2] : 0, hz = this.cur && AU.length && this.cur.x < au ? way ? AU.filter(z => ax(z[0]) <= this.cur.x).pop() || AU[0] : AU[0] : null;
-    const g = this.fsag(q, k, V.length ? Math.max(0, V[0][1] - av0) : 0), bw = this.bw = (W - au) / n; this.r = n - .5; const X = m => au + bw * m, ind = g.n ? this.calc() : { main: [], sub: [] }, mi = ind.main, sub = ind.sub.slice(0, H < 260 ? 1 : this.slim && H < 340 ? 2 : 9), cn = this.cf.sub.filter(c => !c.off).slice(0, H < 260 ? 1 : this.slim && H < 340 ? 2 : 9).length;
-    const mp = cn ? this.slim ? Math.max(.5, .76 - cn * .08) : (o.mainp || Math.max(.45, .72 - cn * .1)) : 1, mh = this.mh = Math.round((H - bot) * mp), sh = this.sh = cn ? (H - bot - mh) / cn : 0;
+    const g = this.fsag(q, k, V.length ? Math.max(0, V[0][1] - av0) : 0), bw = this.bw = (W - au) / n; this.r = n - .5; const X = m => au + bw * m, ind = g.n ? this.calc() : { main: [], sub: [] }, mi = ind.main, cap = this.slim || H < 260 ? fits(H - bot) : 9, sub = ind.sub.slice(0, cap), cn = this.cf.sub.filter(c => !c.off).slice(0, cap).length;
+    const mp = cn ? this.slim || H < 260 ? slimp(cn) : (o.mainp || Math.max(.45, .72 - cn * .1)) : 1, mh = this.mh = Math.round((H - bot) * mp), sh = this.sh = cn ? (H - bot - mh) / cn : 0;
     // 坐标以昨收为中心上下对称
     let d = Math.abs(q.open - pre), sa = 0, sv = 0, hi = q.open, lo = q.open; for (const z of AU) d = Math.max(d, Math.abs(z[1] - pre)); const av = V.map(([p, v]) => { d = Math.max(d, Math.abs(p - pre)); sa += p * v; sv += v; return sv ? sa / sv : p; }); d = Math.max(d, pre * .004); { const lim = d * 2.2; for (const m of mi) for (const l of m.lines) if (!l.hide && !l.val) for (const v of l.data) { const w = Math.abs(v - pre); if (w < lim && w > d) d = w; } } if (o.fslim && q.l) d = Math.max(q.l[0] - pre, pre - q.l[1]);
     this.au = null; const tp = (this.slim ? AU.length ? 42 : 28 : 20) + (o.legend === false ? 0 : Math.min(mi.length, 2) * 15), E = d * 1.1; this.sc = { lo: pre - E, hi: pre + E, t: tp, h: mh - tp - 6, log: false, rev: false }; const Y = p => this.y(p);
@@ -280,6 +280,8 @@ class Cell {
   latest() { this.r = null; this.ag = null; this.dirty(); }
 }
 
+// 矮的分时图：主图占多少；每个副图至少 46 像素，能放几个放几个
+const slimp = n => Math.max(.5, .76 - n * .08), fits = h => { let n = 1; while (n < 9 && h * (1 - slimp(n + 1)) / (n + 1) >= 46) n++; return n; };
 const LAY = { '1': ['单图', '"a"', 1], lr: ['左右', '"a b"', 2], tb: ['上下', '"a" "b"', 2], '4': ['四宫格', '"a b" "c d"', 4], lm: ['左上下+右主', '"a c" "b c"', 3], rm: ['左主+右上下', '"a b" "a c"', 3], bm: ['上左右+下主', '"a b" "c c"', 3] };
 class Group {
   constructor(host, st, conf) { this.host = host; this.st = st; this.conf = conf; this.cells = []; this.style = { c: '#3b82f6', w: 1.5 }; this.build(); }
