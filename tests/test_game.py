@@ -72,6 +72,11 @@ class Trade(unittest.TestCase):
         self.assertEqual((c['s'], c['lo'], [x[2] for x in c['why']]), (0, c['l0'], [None] * len(c['why'])))
         self.assertAlmostEqual(sum(x[2] or 0 for x in b['why']), b['s'], 3)
         self.assertIsNone(hope.expect(dict(r, n=0), -4))
+        with mock.patch.object(hope.tide, 'ready', lambda: True), mock.patch.object(hope.tide, 'market', lambda: ([20240102], [])), mock.patch.object(hope.tide, 'day', lambda d: dict(L=[r, dict(r, i='x', n=0)])), \
+                mock.patch.object(hope, 'look', lambda *a: ({}, {}, {'lim': .1})):
+            m = hope.many(['sz000001', 'x', 'y'], 20240102)
+            self.assertEqual([bool(m[i]) for i in ('sz000001', 'x', 'y')], [True, False, False])
+            self.assertEqual(hope.many(['x'], 20240103), {'x': None})
 
     def test_leaders(self):
         """盯谁：连板、炸板、大跌、龙虎榜都挑得到，一只只出现一次，三天累计的榜不算。"""

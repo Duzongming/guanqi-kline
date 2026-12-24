@@ -105,7 +105,7 @@ GP = ('高度', '主线', '人气和资金', '负反馈')
 
 def leaders(k, G=None):
     """第 k 天收盘后，第二天 9:25 该盯谁 → [(行, [角色], [为什么], [这条线的 key], 第几组)]，按 GP 四组排。只用到当天。
-    高度：最高板、其他连板；主线：各条线领头的、线里成交最大的；人气和资金：成交额最大、龙虎榜净买最多、近一年的老龙头；负反馈：断板、连板后炸板、高位大跌。"""
+    高度：最高板、其他连板；主线：每个题材领头的、大题材里成交最大的；人气和资金：成交额最大、龙虎榜净买最多、近一年的老龙头；负反馈：断板、连板后炸板、高位大跌。"""
     ds = tide.market()[0]
     y = tide.day(ds[k])['L']
     G = G if G is not None else group(y, ds[k])
@@ -122,9 +122,12 @@ def leaders(k, G=None):
             add(0, r, '最高板', '全市场最高 %d 板，看高度还能不能往上走' % top)
         for r in [r for r in up if 1 < r['n'] < top][:5]:
             add(0, r, '连板', '%d 板%s，看能不能再进一板' % (r['n'], '，今天一字没怎么换手' if r['yz'] else ''))
-    T = [g for g in G if g[0]][:6]
+    T = [g for g in G if g[0]]                            # 每个成片的题材（3 只以上涨停）都要有领头的
     for key, n, v in T:
         add(1, v[0], '领头', '#涨停 %d 只，它领头，看这条线还热不热' % len(v), key)
+        o = out[v[0]['i']]
+        if '最高板' not in o[1]:                           # 领头的归到主线，只有最高板留在高度
+            out[v[0]['i']] = o[:4] + (1,)
     for key, n, v in T[:4]:
         r = max(v, key=lambda r: r['amt'])
         if len(v) >= 5 and r is not v[0]:

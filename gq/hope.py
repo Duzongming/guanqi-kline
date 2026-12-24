@@ -1,16 +1,17 @@
 """涨停股第二天开盘的预期，跟着当天的条件变。
 先看同板数、同换手的涨停股历史上怎么开，再按大盘情绪、题材、地位、龙虎榜、压力位、量能、板型、封板早晚各加减多少。
 每一项加减多少是用 2019 年以来的涨停股算出来的（hope.json），互相重复的部分已经扣掉。只用到当天收盘为止的数据。"""
+import bisect
 import json
 import os
 import statistics as S
 
 from . import data as D, gene, tide, wind
 
-_m, _ex, _gp = [None], {}, [None, None]
+_m, _ex, _gp = [None], {}, [None]
 # 界面上的一条 = 几个条件合起来
 PART = [('mood', '大盘和情绪', ('周期', '上证', '昨涨停')), ('hot', '题材强度', ('题材只数', '题材昨涨停')), ('turn', '题材轮动', ('题材热',)), ('rank', '龙头和辨识度', ('领头', '辨识度')),
-        ('seal', '封板时间、分歧', ('时间', '开板')), ('kind', '板型', ('板型', '20cm')), ('vol', '量能', ('比昨量', '天量')), ('press', '前高和均线', ('60高', '均线')), ('run', '10 天涨幅', ('10天',)), ('lhb', '龙虎榜', ('龙虎榜',))]
+        ('seal', '封板和开板', ('时间', '开板')), ('kind', '板型', ('板型', '20cm')), ('vol', '量能', ('比昨量', '天量')), ('press', '前高和均线', ('60高', '均线')), ('run', '10 天涨幅', ('10天',)), ('lhb', '龙虎榜', ('龙虎榜',))]
 
 
 def model():
@@ -51,9 +52,10 @@ def shape(i, d):
 def line(r, k):
     """它在哪条线上 → (那条线涨停几只, 之前连着热几天, 那条线昨天涨停的今天平均, 是不是领头)"""
     ds = tide.market()[0]
-    if _gp[0] != k:
-        _gp[:] = k, wind.group(tide.day(ds[k])['L'], ds[k])
-    for key, _, v in _gp[1]:
+    c = _gp[0]                                           # 整个换掉，几个请求同时来也不会拿错天
+    if c is None or c[0] != k:
+        c = _gp[0] = k, wind.group(tide.day(ds[k])['L'], ds[k])
+    for key, _, v in c[1]:
         if any(x['i'] == r['i'] for x in v):
             if not key:
                 return 0, 0, None, 0
@@ -118,6 +120,16 @@ def look(r, k, blind=False):
             f['时间'], f['开板'] = cut(z[0], 5, 30, 120, 210), cut(z[1], 1, 2, 5)
             w['seal'] = clock(z[0]) + ' 首次封板，' + ('没开过' if not z[1] else '开过 %d 次又封回' % z[1])
     return f, w, s
+
+
+def many(ids, d, blind=False):
+    """那天这几只各自的三档 → {id: 三档}；那天没封住涨停的是 None。"""
+    ds = tide.market()[0] if tide.ready() else []
+    k = bisect.bisect_left(ds, d)
+    if k >= len(ds) or ds[k] != d:
+        return {i: None for i in ids}
+    R = {r['i']: r for r in tide.day(d)['L'] if r['i'] in ids}
+    return {i: expect(R.get(i), k, blind) for i in ids}
 
 
 def expect(r, k, blind=False):

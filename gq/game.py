@@ -595,7 +595,7 @@ def spot(gid, n):
 def chart(gid, n):
     from . import quiz
     g, i, d, x = spot(gid, n)
-    return dict(bars=quiz.bars(i, max(0, x - 119), x, s=D.series(i)), g=gene.blind(i, d))
+    return dict(bars=quiz.bars(i, max(0, x - 119), x, s=D.series(i)), g=gene.blind(i, d), e=hope.many([i], d, True)[i])
 
 
 def lhbs(gid, n):
@@ -629,7 +629,8 @@ def seals(gid, L):
     I = {who(g, n): n for n in L[:24]}
     d = g['ds'][g['t']]
     s, n = wind.seals(list(I), d), wind.nets(list(I), d)
-    return {x: dict(s=s[i], n=n[i] if i in n else 0, g=gene.blind(i, d)) for i, x in I.items()}
+    e = hope.many(I, d, True)
+    return {x: dict(s=s[i], n=n[i] if i in n else 0, g=gene.blind(i, d), e=e[i]) for i, x in I.items()}
 
 
 def lists():

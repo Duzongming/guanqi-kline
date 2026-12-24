@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, seat, follow, wave, game, gene, wind, tide, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, seat, follow, wave, game, gene, hope, wind, tide, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -245,7 +245,8 @@ def winds(a):
     if a.get('act') == 'seal':
         L = [i for i in (a.get('L') or [])[:24] if i in D.universe()]
         s, n = wind.seals(L, I(a, 'd')), wind.nets(L, I(a, 'd'))
-        return {i: dict(s=s[i], n=n[i] if i in n else 0, g=gene.gene(i, I(a, 'd'))) for i in L}
+        e = hope.many(L, I(a, 'd'))
+        return {i: dict(s=s[i], n=n[i] if i in n else 0, g=gene.gene(i, I(a, 'd')), e=e[i]) for i in L}
     if a.get('act') == 'gene':
         i = a.get('i')
         if i not in D.universe():
