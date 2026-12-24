@@ -276,6 +276,19 @@ def gate(g):
 TURN, GATE = ('3% 以下', '3%～8%', '8%～15%', '15%～25%', '25% 以上'), ('低开 3% 以上', '低开不到 3%', '高开不到 3%', '高开 3%～6%', '高开 6% 以上')
 
 
+STATS = os.path.join(D.ROOT, 'web', 'stats.json')        # 只有汇总的平均数，没有个股行情；python -X utf8 -m gq.tide 重新生成
+
+
+def export():
+    """用本机 2018 年以来的完整档案算一遍，写进程序里给历史不全的设备用。"""
+    if market()[0][0] > FROM + 10000:
+        raise SystemExit('本机历史不全，不能生成')
+    F = _facts()
+    with open(STATS, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump([F[1], *[list(x.items()) for x in F[2:5]], *F[5:]], f, ensure_ascii=False, separators=(',', ':'))
+    return os.path.getsize(STATS)
+
+
 def _facts():
     """把 2018 年以来每天的涨停股和它第二天对上，一次算出三张表。"""
     with _fl:
@@ -283,8 +296,13 @@ def _facts():
             key = meta('t'), meta('last')
             c = D.cget('facts4')
             ds, X = market()
-            # 上次算好存着的。手机算一遍要十几秒：八年的统计差几天几乎没变化，两周内的接着用
-            if c and (tuple(c[0]) == key or D.SMALL and c[0][0] == key[0] and c[0][1] in ds[-10:]):
+            if ds and ds[0] > FROM + 10000:              # 本机日线不到 2018 年（手机只有近几年）：用全部历史算好、随程序带的，不拿几年的样本冒充
+                try:
+                    with open(STATS, encoding='utf-8') as f:
+                        c = [key] + json.load(f)
+                except (OSError, ValueError):
+                    pass
+            if c and tuple(c[0]) == key:                 # 上次算好存着的
                 _ft[0] = key, c[1], *({tuple(k): v for k, v in L} for L in c[2:5]), *c[5:]
                 return _ft[0]
             H = [heat(k, X) for k in range(len(X))]
@@ -548,3 +566,7 @@ def kings(k):
 def cap(r):
     """流通市值(亿)：成交额 ÷ 换手"""
     return round(r['amt'] / r['t'] * 100, 1) if r['t'] else None
+
+
+if __name__ == '__main__':
+    print(export())

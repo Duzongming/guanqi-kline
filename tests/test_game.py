@@ -173,6 +173,15 @@ class Tide(unittest.TestCase):
         self.assertAlmostEqual(B[0], -.05)
         self.assertAlmostEqual(E[0], .03)
 
+    def test_short(self):
+        """历史不全的手机，用随程序带的全历史统计，不用几年的样本算。"""
+        with mock.patch.object(tide, '_ft', [None]), mock.patch.object(tide, 'meta', lambda k: 1), mock.patch.object(D, 'cget', lambda k: None), mock.patch.object(tide, 'market', lambda: ([20211101], [])):
+            F = tide._facts()
+        self.assertEqual(set(F[1]), set(tide.CYC))
+        self.assertGreater(F[5]['all'][0], 2000)
+        self.assertIn((1, 'yz'), F[2])
+        self.assertEqual((len(F[6]['0']), len(F[7]['冰点']['b'])), (4, 2))
+
     def test_topped(self):
         r = lambda i, n, p, gap=0: [i, n, p, 1, 0, .1, gap]
         self.assertEqual([tide.topped(L) for L in ([], [r('a', 0, 5), r('b', 4, 3)], [r('a', 0, 5), r('b', 6, 5)], [r('a', 1, 0)])], [(0, False), (5, True), (5, False), (0, False)])
