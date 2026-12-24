@@ -461,6 +461,7 @@ class Round:
             raise Reject('这一局已经结算')
         if self.over:
             raise Reject('没有更多数据了，请结算')
+        self.book.see = None
         if self.call:
             raise Reject('保证金不够，请先补充或结束')
         liq = False
@@ -626,6 +627,7 @@ class Round:
         b, act = self.book, a.get('act')
         self._lim()
         b.t = self.i
+        b.see = self.i if self.sub == FULL else self.i - 1       # 下单时最近一天已经收盘的是第几根
         if self.call:
             raise Reject('保证金不够，请先补充或结束')
         if (self.mode == 'B' or self.sub == 'touch') and self.canbuy:

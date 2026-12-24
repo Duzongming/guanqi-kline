@@ -80,6 +80,11 @@ def kind(n):
     return 'j' if n.startswith('机构') or '机构专用' in n else 'h' if n.startswith('沪股通') else 's' if n.startswith('深股通') else ''
 
 
+def typ(n):
+    """显示用的身份：官方写明的，加上外资券商 w（看券商名）。"""
+    return kind(n) or ('w' if re.match('高盛|瑞银|摩根|瑞信|野村|大和证券|星展|汇丰前海|法巴|渣打', n) else '')
+
+
 def sid(code):
     return code[-2:].lower() + code[:6]
 
@@ -125,8 +130,9 @@ def _store(i, m, upto):
         _mem.pop(i, None)
 
 
-def _rows(k, flt):
-    rep, srt, cols = REP[k]
+def _rows(k, flt, cols=None):
+    rep, srt, c0 = REP[k]
+    cols = cols or c0
     C, R, p = cols.split(','), [], 1
     while True:
         j = json.loads(D.http(URL + urlencode(dict(reportName=rep, columns=cols, filter=flt, sortColumns=srt, sortTypes=','.join('1' * len(srt.split(','))), pageSize=500, pageNumber=p, source='WEB', client='WEB')), 'https://data.eastmoney.com/', timeout=20, tries=3))
@@ -210,7 +216,27 @@ def _try():
 
 
 # ---------- 给训练 ----------
-def view(L, hid=False):
-    """发给页面的样子。hid：价格换过基准的局，不给占成交额的比例，免得倒推出真实股价。"""
-    f = lambda S: [[n, a, b, kind(n)] for n, a, b in S]
+class Prof:
+    """一次回复里用到的席位脾气，同一份只发一次；榜上每行带第几份。open：公开行情才给外号出处，训练里给了会露出年份。"""
+    def __init__(self, open=False):
+        self.L, self.at, self.open = [], {}, open
+
+    def __call__(self, n, d):
+        if kind(n):
+            return []
+        k = (n, d // 100)
+        if k not in self.at:
+            from . import seat
+            p = seat.prof(n, d)
+            if p and not self.open and p.get('src') not in (None, '自己填的'):
+                p = dict(p, src='')
+            self.at[k] = [len(self.L)] if p else []
+            if p:
+                self.L.append(p)
+        return self.at[k]
+
+
+def view(L, hid=False, d=0, P=None):
+    """发给页面的样子。hid：价格换过基准的局，不给占成交额的比例，免得倒推出真实股价。d 上榜那天，P 收集席位脾气，按那天能知道的算。"""
+    f = lambda S: [[n, a, b, typ(n)] + (P(n, d) if P else []) for n, a, b in S]
     return [dict(w=q['w'], d=q['d'], b=q['b'], s=q['s'], r=None if hid or not q['a'] else round((q['b'] - q['s']) / q['a'] * 100, 2), B=f(q['B']), S=f(q['S'])) for q in L]

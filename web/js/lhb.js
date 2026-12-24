@@ -1,30 +1,40 @@
 // 龙虎榜：图上标点，点开看买卖席位。训练里只有收盘以后才拿得到当天的榜
 (function (G) {
 'use strict';
-const Q = G.GQ, { $, esc, api } = Q, KIND = { j: '机构', h: '沪股通', s: '深股通' };
+const Q = G.GQ, { $, esc, api } = Q, KIND = { j: '机构', h: '沪股通', s: '深股通' }, TIP = { 一日游: '买完第二天多半就卖', 格局王: '买完多半拿着，之后几天还强', 砸盘王: '它大卖之后，第二天明显比别的票弱', 点火王: '专挑头一次上榜的票', 接力王: '专买已经连着上榜的票', 疑似量化: '同一天又买又卖很多，成交票多', 疑似散户: '同一天又买又卖很多，买完第二天常跌' };
 const wan = v => { const a = Math.abs(v); return a >= 1e8 ? (v / 1e8).toFixed(2) + '亿' : a >= 1e4 ? Math.round(v / 1e4) + '万' : String(Math.round(v)); }, sg = v => (v > 0 ? '+' : '') + wan(v), cl = v => v > 0 ? 'up' : v < 0 ? 'dn' : '';
 // 营业部名字写短：去掉公司全称和「证券营业部」这些每家都有的字
 const short = n => n.replace(/(股份有限公司|有限责任公司|有限公司)/g, '').replace(/(证券)?营业部$/, '').replace(/^东方财富证券/, '东财').replace(/^(中国)?(.{2,6}?)证券(?=.)/, '$1$2') || n;
 // 买卖两边会重复列同一家，合起来算的时候只算一次
 const uni = q => { const s = new Set(); return q.B.concat(q.S).filter(r => { const k = r[0] + '/' + r[1] + '/' + r[2]; return s.has(k) ? false : s.add(k); }); };
-const sums = q => { const U = uni(q), f = t => U.filter(r => t.includes(r[3] || '-')), g = (n, L) => L.length ? { n, c: L.length, v: L.reduce((a, r) => a + r[1] - r[2], 0) } : null; return [g('机构', f('j')), g('北向', f('hs')), g('营业部', f('-'))].filter(Boolean); };
+const sums = q => { const U = uni(q), f = t => U.filter(r => t.includes(r[3] || '-')), g = (n, L) => L.length ? { n, c: L.length, v: L.reduce((a, r) => a + r[1] - r[2], 0) } : null; return [g('机构', f('j')), g('北向', f('hs')), g('外资', f('w')), g('营业部', f('-'))].filter(Boolean); };
 const span = q => q.d === 1 ? '当天' : q.d === 3 ? '几天合计' : '异动期合计';
 
-function table(t, L, buy) {
+// 席位名下面一行：外号、标签；点开是依据和次数
+const chips = p => (p.k ? '<em class="kn">' + esc(p.k) + '</em>' : '') + p.t.map(t => '<em class="kt' + ({ 砸盘王: ' bad', 疑似散户: ' bad', 格局王: ' ok' }[t] || '') + '" title="' + TIP[t] + '">' + t + '</em>').join('');
+const who = r => { const c = (r[3] === 'w' ? '<em class="kh">外资</em>' : '') + (r[4] ? chips(r[4]) : ''); return '<b>' + esc(short(r[0])) + '</b>' + (c ? '<small>' + c + '</small>' : ''); };
+const pc = v => (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+const more = r => { const p = r[4] || { t: [], n: 0 }, L = []; if (p.n) { L.push('前两年上榜 <b>' + p.n + '</b> 次，' + Math.round(p.two) + '% 是同一天又买又卖'); if (p.vis >= 10) L.push('净买后第二天票还在榜的 ' + p.vis + ' 次里，<b>' + Math.round(p.out) + '%</b> 在卖'); if (p.nb >= 30) L.push('净买 ' + p.nb + ' 次，' + Math.round(p.fr) + '% 是头一次上榜的票；买后 1 天比同天上榜的平均 <b class="' + cl(p.b1) + '">' + pc(p.b1) + '</b>，5 天 <b class="' + cl(p.b5) + '">' + pc(p.b5) + '</b>'); if (p.ns >= 30) L.push('净卖 ' + p.ns + ' 次，之后 1 天比平均 <b class="' + cl(p.s1) + '">' + pc(p.s1) + '</b>'); } else L.push('那时候上榜不到 30 次，不贴标签');
+  return '<div>' + esc(r[0]) + '</div>' + p.t.map(t => '<div><em class="kt">' + t + '</em>' + TIP[t] + '</div>').join('') + L.map(x => '<div>' + x + '</div>').join('') + (p.k ? '<div>外号「' + esc(p.k) + '」：' + (p.src === '自己填的' ? '自己填的' : (p.src ? esc(p.src) + '。' : '') + '网上流传的说法，席位常换人，不一定是本人') + '</div>' : '') + '<button data-ln>' + (p.k ? '改外号' : '起外号') + '</button>'; };
+const link = r => { const P = r.p || [], v = r.v || r.d; for (const k in v) for (const q of v[k]) for (const L of [q.B, q.S]) for (const s of L) if (s.length > 4) s[4] = P[s[4]]; return v; };
+
+function table(t, L, buy, open) {
   const mx = Math.max(1, ...L.map(r => Math.max(r[1], r[2])));
-  return '<table><tr><th>' + t + '</th><th>买</th><th>卖</th><th>净买</th></tr>' + (L.map(r => { const v = r[1] - r[2]; return '<tr><td title="' + esc(r[0]) + '"><i class="bar ' + (buy ? 'b' : 's') + '" style="width:' + (buy ? r[1] : r[2]) / mx * 100 + '%"></i><span>' + (r[3] ? '<em class="k' + r[3] + '">' + KIND[r[3]] + '</em>' : esc(short(r[0]))) + '</span></td><td>' + (r[1] ? wan(r[1]) : '–') + '</td><td>' + (r[2] ? wan(r[2]) : '–') + '</td><td class="' + cl(v) + '">' + sg(v) + '</td></tr>'; }).join('') || '<tr><td colspan="4" class="sub">没有公布席位</td></tr>') + '</table>';
+  return '<table><tr><th>' + t + '</th><th>买</th><th>卖</th><th>净买</th></tr>' + (L.map((r, i) => { const v = r[1] - r[2]; return '<tr' + (KIND[r[3]] ? '' : ' data-lr="' + (buy ? 'B' : 'S') + i + '"') + '><td title="' + esc(r[0]) + '"><i class="bar ' + (buy ? 'b' : 's') + '" style="width:' + (buy ? r[1] : r[2]) / mx * 100 + '%"></i><span>' + (KIND[r[3]] ? '<em class="k' + r[3] + '">' + KIND[r[3]] + '</em>' : who(r)) + '</span></td><td>' + (r[1] ? wan(r[1]) : '–') + '</td><td>' + (r[2] ? wan(r[2]) : '–') + '</td><td class="' + cl(v) + '">' + sg(v) + '</td></tr>' + (open === (buy ? 'B' : 'S') + i ? '<tr class="lm"><td colspan="4">' + more(r) + '</td></tr>' : ''); }).join('') || '<tr><td colspan="4" class="sub">没有公布席位</td></tr>') + '</table>';
 }
-const body = (L, k) => { const q = L[k]; return (L.length > 1 ? '<div class="lt">' + L.map((z, i) => '<button data-lt="' + i + '"' + (i === k ? ' class="on"' : '') + '>' + span(z) + '</button>').join('') + '</div>' : '')
+const body = (L, k, open) => { const q = L[k]; return (L.length > 1 ? '<div class="lt">' + L.map((z, i) => '<button data-lt="' + i + '"' + (i === k ? ' class="on"' : '') + '>' + span(z) + '</button>').join('') + '</div>' : '')
   + '<div class="lw">' + (q.d !== 1 ? '<em class="kd">' + span(q) + '</em>' : '') + esc(q.w.join('、')) + '</div>'
   + '<div class="ls"><span>净买 <b class="' + cl(q.b - q.s) + '">' + sg(q.b - q.s) + '</b>' + (q.r === null ? '' : ' <small>占成交 ' + q.r.toFixed(1) + '%</small>') + '</span>' + sums(q).map(z => '<span>' + z.n + z.c + '家 <b class="' + cl(z.v) + '">' + sg(z.v) + '</b></span>').join('') + '</div>'
-  + table('买入前五', q.B, 1) + table('卖出前五', q.S, 0); };
+  + table('买入前五', q.B, 1, open) + table('卖出前五', q.S, 0, open); };
 const line = q => '<b>龙虎榜</b><span>' + (q.d === 1 ? '' : span(q) + ' ') + esc(q.w[0]) + '</span><span>净买 <b class="' + cl(q.b - q.s) + '">' + sg(q.b - q.s) + '</b></span>' + sums(q).filter(z => z.n !== '营业部').map(z => '<span>' + z.n + ' <b class="' + cl(z.v) + '">' + sg(z.v) + '</b></span>').join('');
 
 // 图上的一张榜单卡片。when(k)：这根是哪天
 function panel(host, st, g, when, foot) {
-  const e = document.createElement('div'); e.className = 'lhb'; e.hidden = true; host.append(e); let k = null, tab = 0, slim = false;
-  const P = { get k() { return k; }, show(i, s) { if (i !== k) tab = 0; k = i; slim = s; const L = st.lh[i]; if (!L) return P.hide(); st.lhp = i; e.hidden = false; e.classList.toggle('slim', !!s); const top = e.scrollTop; e.innerHTML = s ? '<button data-lo>' + line(L[0]) + '</button><button data-lx aria-label="关闭">×</button>' : '<header><b>龙虎榜</b><span class="sub">' + when(i) + '</span><span class="sp"></span>' + (foot ? foot() : '') + '<button data-lx aria-label="关闭">×</button></header><div class="lb">' + body(L, Math.min(tab, L.length - 1)) + '</div>'; e.scrollTop = top; g.draw(); }, hide() { const on = k !== null; k = null; e.hidden = true; if (on) { st.lhp = null; g.draw(); } return on; } };
-  e.onclick = v => { v.stopPropagation(); const b = v.target.closest('button'); if (!b) return; const q = b.dataset; if ('lx' in q) { P.x && P.x(k); P.hide(); } else if ('lo' in q) { P.pin && P.pin(k); P.show(k, false); } else if ('lt' in q) { tab = +q.lt; P.show(k, false); } else if ('lq' in q) P.quit(); };
+  const e = document.createElement('div'); e.className = 'lhb'; e.hidden = true; host.append(e); let k = null, tab = 0, slim = false, open = '';
+  const P = { get k() { return k; }, show(i, s) { if (i !== k) { tab = 0; open = ''; } k = i; slim = s; const L = st.lh[i]; if (!L) return P.hide(); st.lhp = i; e.hidden = false; e.classList.toggle('slim', !!s); const top = e.scrollTop; e.innerHTML = s ? '<button data-lo>' + line(L[0]) + '</button><button data-lx aria-label="关闭">×</button>' : '<header><b>龙虎榜</b><span class="sub">' + when(i) + '</span><span class="sp"></span>' + (foot ? foot() : '') + '<button data-lx aria-label="关闭">×</button></header><div class="lb">' + body(L, Math.min(tab, L.length - 1), open) + '</div>'; e.scrollTop = top; g.draw(); }, hide() { const on = k !== null; k = null; e.hidden = true; if (on) { st.lhp = null; g.draw(); } return on; } };
+  const cur = () => { const q = st.lh[k][Math.min(tab, st.lh[k].length - 1)]; return q[open[0]][+open.slice(1)]; };
+  const name = async () => { const r = cur(), t = await Q.askText('给这个席位起外号', r[4] && r[4].k || '', 12); if (t === null || t === undefined) return; await api('seat', { act: 'nick', n: r[0], k: t.trim() }); for (const d in st.lh) for (const q of st.lh[d]) for (const s of q.B.concat(q.S)) if (s[0] === r[0]) { s[4] = Object.assign({ t: [], n: 0 }, s[4]); if (t.trim()) { s[4].k = t.trim(); s[4].src = '自己填的'; } else delete s[4].k; } if (k !== null) P.show(k, false); };
+  e.onclick = v => { v.stopPropagation(); const b = v.target.closest('button'), tr = !b && v.target.closest('[data-lr]'); if (tr) { open = open === tr.dataset.lr ? '' : tr.dataset.lr; P.pin && P.pin(k); return P.show(k, false); } if (!b) return; if ('ln' in b.dataset) return name(); const q = b.dataset; if ('lx' in q) { P.x && P.x(k); P.hide(); } else if ('lo' in q) { P.pin && P.pin(k); P.show(k, false); } else if ('lt' in q) { tab = +q.lt; open = ''; P.show(k, false); } else if ('lq' in q) P.quit(); };
   return P;
 }
 
@@ -43,8 +53,8 @@ Q.lhb = (host, st, g, h) => {
     if (pin !== null && !h.pub()) pin = null; draw(); if (busy || Date.now() < wait) return;
     const pub = h.pub() && st.bars.length && st.bars[0][18], key = pub ? V().sid + '/' + st.bars.length : ''; if (pub ? key === pubd : c <= n) return; busy = true; const g0 = gen;
     try {
-      if (pub) { const at = {}; st.bars.forEach((b, i) => { at[b[18]] = i; }); const r = await api('lhb', { sid: V().sid, from: st.bars[0][18], to: st.bars[st.bars.length - 1][18] }, 1), H = {}; for (const d in r.d) if (at[d] !== undefined) H[at[d]] = r.d[d]; st.lh = H; n = st.bars.length; pubd = key; }
-      else { const r = await api('lhb', { id: V().id, have: n }, 1); if (g0 === gen) { Object.assign(st.lh, r.v); n = r.n; } }
+      if (pub) { const at = {}; st.bars.forEach((b, i) => { at[b[18]] = i; }); const r = await api('lhb', { sid: V().sid, from: st.bars[0][18], to: st.bars[st.bars.length - 1][18] }, 1), H = {}; link(r); for (const d in r.d) if (at[d] !== undefined) H[at[d]] = r.d[d]; st.lh = H; n = st.bars.length; pubd = key; }
+      else { const r = await api('lhb', { id: V().id, have: n }, 1); if (g0 === gen) { Object.assign(st.lh, link(r)); n = r.n; } }
     } catch (e) { wait = Date.now() + 15000; setTimeout(up, 15200); if (!said) { said = 1; Q.toast('龙虎榜没有取到，稍后自动再试'); } }
     busy = false; if (h.dead()) return; g.draw(); draw(); if (Date.now() >= wait && !h.pub() && shutn() !== n) up();
   };
@@ -54,7 +64,12 @@ Q.lhb = (host, st, g, h) => {
 // 练习册、练手的小图：只标点，点了才看
 Q.lhb.fixed = async (host, st, g, get) => {
   st.lh = {}; if (Q.S.pref.lhb === 'off') return; const P = panel(host, st, g, () => '图上圆点那天'); g.onlhb = k => P.k === k ? P.hide() : P.show(k, false);
-  try { const r = await get(); st.lh = r.v; g.draw(); } catch (e) { }
+  try { const r = await get(); st.lh = link(r); g.draw(); } catch (e) { }
 };
-Q.lhb.t = { short, sums };
+Q.lhb.t = { short, sums, link };
+
+// ---- 跟榜复盘：买之前榜上是谁在买 ----
+const pr = v => Math.round(v * 100) + '%', tag = t => t[0] === '@' ? '<em class="kn">' + esc(t.slice(1)) + '</em>' : '<em class="kt" title="' + (TIP[t] || '') + '">' + t + '</em>';
+Q.lhb.stat = r => { const L = r.rows.concat(r.no ? [r.no] : []); if (!r.rows.length) return '<h3>跟着龙虎榜买</h3><p class="sub">还没有在上榜后三天内买入的记录。以后每次买之前榜上是谁在买，这里会自动记，看看跟哪类席位赚钱、跟哪类亏钱。</p>'; return '<h3>跟着龙虎榜买</h3><table class="lfs"><tr><th>买之前谁在净买</th><th>笔数</th><th>赚钱</th><th>平均每笔</th></tr>' + L.map(x => '<tr' + (x.n < 10 ? ' class="few"' : '') + '><td>' + (x.k === '没上榜' ? '没上榜' : tag(x.k)) + '</td><td>' + x.n + '</td><td>' + pr(x.win) + '</td><td class="' + cl(x.avg) + '">' + Q.pct(x.avg) + '</td></tr>').join('') + '</table><p class="sub">看的是买入前三天内最近一张榜。一张榜上常有好几类，会各算一次。不到 10 笔的颜色淡，先别当真。' + (r.miss ? '有些记录的榜没有取到，没算进来。' : '') + '</p>'; };
+Q.lhb.one = r => { const L = r.one || []; return L.some(x => x.at) ? '<b>买之前的龙虎榜</b>' + L.map((x, i) => '<div class="lfo"><span>第 ' + (i + 1) + ' 笔 <b class="' + cl(x.rate) + '">' + Q.pct(x.rate) + '</b></span><span>' + (x.at ? (x.t.length ? x.t.map(tag).join('') + '在买' : '没有席位净买') : '前三天没上榜') + '</span></div>').join('') : ''; };
 })(window);

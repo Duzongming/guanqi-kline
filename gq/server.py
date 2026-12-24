@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, seat, follow, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -217,13 +217,27 @@ def lhbs(a):
     """龙虎榜。训练中按局给，只给已经走完的日子：没走完的那天，榜还没公布。公开的图按日期给。"""
     if a.get('sid'):
         f, t = I(a, 'from'), I(a, 'to')
-        return dict(d={d: lhb.view(L) for d, L in lhb.of(a['sid'], t).items() if f <= d <= t} if D.universe().get(a['sid'], {}).get('kind') in ('A', 'C') else {})
+        P = lhb.Prof(True)
+        return dict(d={d: lhb.view(L, False, d, P) for d, L in lhb.of(a['sid'], t).items() if f <= d <= t} if D.universe().get(a['sid'], {}).get('kind') in ('A', 'C') else {}, p=P.L)
     r = rnd(a)
     with r.lock:
         n, ds = r.shut(I(a, 'have'))
         i, hid = r.sid, bool(r.entry == 'naked' or r.cfg.get('mult')) and not r.done
     m = lhb.of(i, max(ds)) if ds and r.kind in 'AC' else {}
-    return dict(n=n, v={ds[d]: lhb.view(m[d], hid) for d in sorted(m) if d in ds})
+    P = lhb.Prof()
+    return dict(n=n, v={ds[d]: lhb.view(m[d], hid, d, P) for d in sorted(m) if d in ds}, p=P.L)
+
+
+@api('seat')
+def seats(a):
+    """席位：起外号；看自己在哪类席位买过之后进场是赚是亏。"""
+    if a.get('act') == 'nick':
+        try:
+            seat.setnick(str(a.get('n') or ''), a.get('k'))
+        except ValueError as e:
+            raise Reject(str(e))
+        return dict(ok=True)
+    return follow.stat(I(a, 'acc'), I(a, 'rid'))
 
 
 @api('sides')
@@ -694,7 +708,7 @@ def guess_(a):
     if act == 'answer':
         return guess.answer(I(a, 'qid'), a.get('dir'), I(a, 'conf'))
     if act == 'lhb':
-        return dict(v=guess.lhbs(I(a, 'qid')))
+        return guess.lhbs(I(a, 'qid'))
     return dict(stats=guess.clear() if act == 'clear' else guess.stats(), days=guess.DAYS, pools=list(guess.POOLS.items()))
 
 
@@ -751,7 +765,7 @@ def qz(a):
         quiz.put(I(a, 'qid'), q)
         return dict(ok=1)
     if act == 'lhb':
-        return dict(v=quiz.lhbs(I(a, 'qid'), I(a, 'k')))
+        return quiz.lhbs(I(a, 'qid'), I(a, 'k'))
     if act == 'aucvol':
         return dict(v=quiz.aucvol(I(a, 'qid'), I(a, 'k'), [int(y) for y in (a.get('ys') or [])[:120]]))
     if act == 'list':

@@ -28,7 +28,7 @@ def record(r, s):
                      r.acc, r.mode, r.entry, r.title, r.sid, r.name, t, s['secs'], s['eq0'], s['pnl'], s['rate'], s['section'], s['bars'], s['opens'], s['closes'], s['wins'], s['fees'],
                      s['hold'], json.loads(acc['data']).get('plan') or acc['name'], int(counted), db.J(d))
         for c in s['cycles']:
-            c = dict(c, d0=r.dates[c['t0']], d1=r.dates[c['t1']])
+            c = dict(c, d0=r.dates[c['t0']], d1=r.dates[c['t1']], dv=r.dates[max(0, c['v'])] if 'v' in c else 0)
             db.run('insert into cycles(rid,acc,t,pnl,fee,rate,side,days,data) values(?,?,?,?,?,?,?,?,?)', rid, r.acc, t, c['pnl'], c['fee'], c['rate'], c['side'], c['days'], db.J(c))
         if counted:
             bal = round(acc['bal'] + s['pnl'], 2)

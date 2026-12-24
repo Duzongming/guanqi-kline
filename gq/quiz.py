@@ -388,7 +388,7 @@ def aucvol(qid, k, ys):
 
 
 def lhbs(qid, k):
-    """第 k 幅图上的龙虎榜 {第几根: 榜}。没揭晓只给到图上有的那根。"""
+    """第 k 幅图上的龙虎榜 v {第几根: 榜}、p 席位脾气。没揭晓只给到图上有的那根。"""
     q = get(qid)
     i, x = q['items'][int(k)]
     au = q['kind'] in AUQ
@@ -399,7 +399,8 @@ def lhbs(qid, k):
 def onbars(i, a, z):
     s = D.series(i, False)
     at = {s.bars[y].date: y - a for y in range(a, min(z, len(s.bars) - 1) + 1)}
-    return {at[d]: lhb.view(L) for d, L in lhb.of(i, max(at)).items() if d in at}
+    P = lhb.Prof()
+    return dict(v={at[d]: lhb.view(L, False, d, P) for d, L in lhb.of(i, max(at)).items() if d in at}, p=P.L)
 
 
 def answer(qid, k, think=''):

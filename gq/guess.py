@@ -75,7 +75,7 @@ def lhbs(qid):
     """题目图上的龙虎榜；没答之前只到最后一根。"""
     r = db.one("select * from items where id=? and kind='guess'", qid)
     if not r:
-        return {}
+        return dict(v={}, p=[])
     q = json.loads(r['data'])
     s, x = _at(q)
     return quiz.onbars(q['sid'], max(0, x - SHOW + 1), x + AFT if 'ok' in q else x)

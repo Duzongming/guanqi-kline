@@ -15,6 +15,8 @@ def r2(x):
 
 
 class Book:
+    see = None                  # 下单时最近一天已经收盘的是第几根；空着就是上一根
+
     def __init__(self, bal, cfg=None):
         self.cfg = dict(DEF, **(cfg or {}))
         self.start = self.bal = float(bal)
@@ -110,7 +112,7 @@ class Book:
             fee = r2(fee)
         if not self.q:
             self.cur = dict(side=side, t0=self.t, d0=self.day, eq0=self.equity, fee=0.0, maxq=0.0, inq=0.0, inamt=0.0,
-                            outq=0.0, outamt=0.0, no=0, nc=0, pnl=0.0)
+                            outq=0.0, outamt=0.0, no=0, nc=0, pnl=0.0, v=self.t - 1 if self.see is None else self.see)
             self.opens += 1
         self.avg = (self.avg * abs(self.q) + price * qty) / (abs(self.q) + qty)
         self.q += qty * side
@@ -181,7 +183,7 @@ class Book:
         if abs(self.q) < 1e-6:
             self.q = self.frozen = self.lock = self.ofee = 0.0
             self.layer = 0
-            self.cycles.append(dict(side=c['side'], t0=c['t0'], t1=self.t, eq0=r2(c['eq0']), fee=r2(c['fee']), maxq=c['maxq'],
+            self.cycles.append(dict(side=c['side'], t0=c['t0'], t1=self.t, v=c.get('v', c['t0'] - 1), eq0=r2(c['eq0']), fee=r2(c['fee']), maxq=c['maxq'],
                                     avgin=c['inamt'] / c['inq'], avgout=c['outamt'] / c['outq'], no=c['no'], nc=c['nc'], inq=c['inq'],
                                     pnl=r2(c['pnl'] - c['fee']), rate=(c['pnl'] - c['fee']) / c['eq0'] if c['eq0'] else 0,
                                     pos=min(1, c['inamt'] / self.cfg['lev'] / c['eq0']) if c['eq0'] else 0, lev=self.cfg['lev'], days=self.day - c['d0']))
