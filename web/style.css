@@ -158,3 +158,18 @@ kbd{font-family:inherit;font-weight:600;font-size:10.5px;line-height:1.5;padding
 .tools button{padding:4px 8px}.tools .dv{margin:0 2px}}
 @media(max-width:480px){.acct .kv{grid-template-columns:repeat(3,auto)}.acct .kv div{display:flex}.acct .kv div>b{font-size:12px}.acct.ab .kv{grid-template-columns:repeat(4,auto)}.acct.ab .kv div{display:block}.tbar b#tt{font-size:13px;max-width:84px;overflow:hidden;text-overflow:ellipsis}.quote i{margin-right:6px}.quote div:first-child i:nth-child(2){display:none}}
 @media(max-width:820px) and (max-height:500px) and (orientation:landscape){.tmid{flex-direction:row}.side,.side.min,.side:not(.min){width:290px;max-height:none!important;border-top:0;border-left:1px solid var(--line)}.acts.m4,.acts.m3{grid-template-columns:1fr 1fr}.acct .kv,.acct.ab .kv{grid-template-columns:1fr 1fr}.acct .kv div,.acct.ab .kv div{display:flex}.acct .kv div>b{font-size:12px}.tiles{grid-template-columns:repeat(3,1fr)}.btns{grid-template-columns:repeat(3,1fr)}}
+
+/* 手机训练台：交易面板可折叠，折叠时只留一排按钮，图表放大 */
+.sfbar{display:none}
+@media(max-width:820px){
+.sfbar{display:flex;align-items:center;gap:10px;flex:none;width:100%;padding:5px 10px;border:0;border-radius:8px;background:var(--soft);color:var(--sub);font-size:12.5px;cursor:pointer}
+.sfbar b{font-size:13px}.sfbar span:first-child{color:var(--pri);font-weight:600;margin-right:auto}.sfbar i{font-style:normal;color:var(--pri)}
+.side.tiny,.side.tiny.min,.tmid:has(.two) .side.tiny{max-height:none!important;overflow:hidden;gap:5px;padding:5px 8px}
+.side.tiny>:not(.ops):not(.sfbar){display:none}
+.side.tiny .ops{padding:0;border:0;background:none;box-shadow:none}
+.side.tiny .ops>:not(.acts){display:none}
+.side.tiny .acts{gap:6px}
+.side.tiny .acts .act{min-height:40px;padding:4px 2px}
+.side.tiny .acts .act small,.side.tiny .acts .act kbd,.side.tiny .acts .spw{display:none}
+}
+@media(max-width:820px) and (max-height:500px) and (orientation:landscape){.side.tiny>*{display:revert}.side.tiny .ops>*{display:revert}.sfbar{display:none}}
