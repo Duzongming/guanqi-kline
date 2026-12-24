@@ -5,7 +5,7 @@ import bisect, os, random, threading, time
 import concurrent.futures as cf
 from . import data as D
 
-KEY, OLD = 'waves3', 20211101                              # 本机日线从 2021 年 8 月开始，更早的要先补历史
+KEY, OLD = 'waves4', 20211101                              # 本机日线从 2021 年 8 月开始，更早的要先补历史
 _l, _mem, st = threading.Lock(), [None, 0], dict(run=False, p=0.0, t='', err='')
 R = random.SystemRandom()
 F = ('i', 'd0', 'd1', 'n', 'gain', 'r10', 'days', 'yz', 'drop', 'k', 'hot', 'peer')
@@ -64,9 +64,10 @@ def split(s, u=None):
 
 
 def scan(ids, load, tick=lambda x: None):
-    """→ (名录 [F 的次序], {行业: {日期: 涨停几只}})"""
+    """→ (名录 [F 的次序], {行业: {日期: [涨停几只, 最高几板]}}, {日期: [涨停, 跌停, 最高几板, 昨天涨停的今天平均涨多少]})。后两个不算 ST 和刚上市的。"""
+    from . import pick
     ind = {i: c for c, (_, L) in D.industries().items() for i in L}
-    W, U, day, mk = [], {}, {}, {}
+    W, U, day, mk, M, H = [], {}, {}, {}, {}, {}
     for n, i in enumerate(ids):
         tick(n / len(ids))
         try:
@@ -83,6 +84,25 @@ def scan(ids, load, tick=lambda x: None):
         for d in ds:
             h[d] = h.get(d, 0) + 1
             mk[d] = mk.get(d, 0) + 1
+        if not D.is_st(s.meta):
+            hi, z = H.setdefault(c, {}), 0
+            for x in range(60 if pick.listed(s) else 1, len(u)):
+                z = z + 1 if u[x] else 0
+                dn = not z and D.is_down(s, x)
+                if not (z or dn or u[x - 1]):
+                    continue
+                d = s.bars[x].date
+                m = M.setdefault(d, [0, 0, 0, 0.0, 0])
+                if z:
+                    m[0] += 1
+                    m[2] = max(m[2], z)
+                    a = hi.setdefault(d, [0, 0])
+                    a[0] += 1
+                    a[1] = max(a[1], z)
+                m[1] += dn
+                if u[x - 1] and s.ref[x]:
+                    m[3] += s.bars[x].c / s.ref[x] - 1
+                    m[4] += 1
         for b, q, k, g, r, yz, dr in split(s, u):
             W.append([i, s.bars[b].date, s.bars[q].date, k, round(g, 3), round(r, 3), q - b, yz, round(dr, 3), '-', 0, 0])
         for k in (True, False):
@@ -109,7 +129,7 @@ def scan(ids, load, tick=lambda x: None):
                 w[11] = m
                 lead = w[3] > m or w[3] == m and w[4] >= max((v[4] for v in L if v is not w and v[3] >= m and v[1] < w[2] and v[2] > w[1]), default=0)
             w[9] = 'b' if yao and lead else 'y' if yao else 'l' if lead else 'x' if w[8] <= -.15 and w[4] < .8 else '-'
-    return W, {c: {str(d): n for d, n in h.items()} for c, h in day.items() if c}
+    return W, {c: {str(d): n for d, n in h.items()} for c, h in H.items() if c}, {str(d): [*m[:3], round(m[3] / m[4], 4) if m[4] else None] for d, m in M.items()}
 
 
 # ---------- 建表 ----------
@@ -139,15 +159,16 @@ def _build(deep):
             if L and ok < len(L) * .95:
                 raise IOError('早年的日线没有补齐，联网后再点一次，会接着补')
         st['t'] = '整理名单'
-        W, H = scan(ids, lambda i: D.series(i, deep), lambda x: st.update(p=t0 + x * (1 - t0)))
+        W, H, M = scan(ids, lambda i: D.series(i, deep), lambda x: st.update(p=t0 + x * (1 - t0)))
         old = _mem[0]
         if not deep and old and old.get('deep'):          # 早年的不会变，只换新的一段
             W = [w for w in old['w'] if w[1] < OLD] + [w for w in W if w[1] >= OLD]
             for c, h in old['h'].items():
                 H[c] = dict({d: n for d, n in h.items() if int(d) < OLD}, **{d: n for d, n in H.get(c, {}).items() if int(d) >= OLD})
+            M = dict({d: m for d, m in old['m'].items() if int(d) < OLD}, **{d: m for d, m in M.items() if int(d) >= OLD})
         if W:
             z = D.local_day('sh000001')
-            _mem[0] = D.cput(KEY, dict(w=W, h=H, deep=bool(deep or old and old.get('deep')), last=z[-1].date if z else 0))
+            _mem[0] = D.cput(KEY, dict(w=W, h=H, m=M, deep=bool(deep or old and old.get('deep')), last=z[-1].date if z else 0))
         st['err'] = ''
     except Exception as e:
         st['err'] = str(e)
@@ -249,15 +270,67 @@ def of(i, d):
     return dict(zip(F, w), hy=D.industry(i), at=x - b, up=sum(D.is_up(s, y) for y in range(b + 1, x + 1)), got=round(p(x) / p(b) - 1, 4), left=q - x, more=round(p(q) / p(x) - 1, 4))
 
 
-def heat(i, ds):
-    """{日期: 同行业那天涨停几只}，训练里收盘后给。"""
+def scene(i, ds):
+    """{日期: [全市场涨停, 跌停, 最高几板, 昨天涨停的今天平均, 同行业涨停几只, 同行业最高几板]}，训练里收盘后才给。"""
     T = table()
     if not T:
         return {}
-    c = next((c for c, (_, L) in D.industries().items() if i in L), None)
-    h = T['h'].get(c)
-    lo = 0 if T['deep'] else OLD
-    return {d: h.get(str(d), 0) for d in ds if lo <= d <= T['last']} if h else {}
+    h = T['h'].get(next((c for c, (_, L) in D.industries().items() if i in L), None), {})
+    lo = 0 if T['deep'] else OLD + 100                   # 本机日线刚开始的两个月不全
+    return {d: T['m'].get(str(d), [0, 0, 0, None]) + h.get(str(d), [0, 0]) for d in ds if lo <= d <= T['last']}
+
+
+def boards(f, x):
+    """涨停标记 f，到第 x 根为止 → (几天, 几板, 连着几板)。两个板之间隔 3 天以上就从后一个重新数。"""
+    k, n, last, first = 0, 0, x, x
+    while x - k >= 0 and f[x - k] == 1:
+        k += 1
+    for y in range(x, -1, -1):
+        if last - y > 3:
+            break
+        if f[y] == 1:
+            n, first, last = n + 1, y, y
+    return (x - first + 1 if n else 0), n, k
+
+
+def seal(m, up):
+    """分时 [[价, 量]…]、涨停价 → [第几分钟头一次封上, 开过几次, 收盘封没封]；没碰到是 None。一分钟里打开又封回去的看不出来。"""
+    on = [z[0] >= up - 1e-6 for z in m]
+    if True not in on:
+        return None
+    return [on.index(True) + 1, sum(a and not b for a, b in zip(on, on[1:])), int(on[-1])]
+
+
+def today(r, y):
+    """一局里第 y 根（已收盘）这只股票自己的样子。"""
+    q = r.rows[y]
+    f = [z['f'] for z in r.rows[max(0, y - 40):y + 1]]
+    o, h, l, c = q['p']
+    e = dict(b=boards(f, len(f) - 1), c=round(c / q['r'] - 1, 4) if q['r'] else 0, t=q['t'], f=q['f'], hit=int(bool(q['l']) and h >= q['l'][0] - 1e-6))
+    if e['hit']:
+        e['k'] = '一字' if l >= h - 1e-6 else 'T字' if f[-1] == 1 and o >= h - 1e-6 else ''
+        if e['k'] != '一字':
+            m = r.mins.get(y)
+            e['s'] = seal(m, q['l'][0]) if m else None
+    return e
+
+
+def story(i, w):
+    """这一波从启动到见顶后 3 天，一天一行 [日期, 涨跌, 到那天一共涨了, 第几连板, 全市场涨停, 同行业涨停, 榜上当天净买]。结算以后才给。"""
+    from . import lhb
+    s = D.series(i)
+    D0 = [b.date for b in s.bars]
+    b, q = bisect.bisect_left(D0, w['d0']), bisect.bisect_left(D0, w['d1'])
+    z = min(len(D0), q + 4)
+    f = [1 if D.is_up(s, y) else 0 for y in range(z)]
+    S = scene(i, D0[b + 1:z])
+    try:
+        L = lhb.of(i, D0[z - 1])
+    except Exception:
+        L = {}
+    p = lambda y: s.bars[y].c * s.factor[y]
+    net = lambda d: next((round(t['b'] - t['s']) for t in lhb.view(L[d]) if t['d'] == 1), None) if d in L else None
+    return [[D0[y], round(s.bars[y].c / s.ref[y] - 1, 4) if s.ref[y] else 0, round(p(y) / p(b) - 1, 4), boards(f, y)[2], *(S[D0[y]][k] if D0[y] in S else None for k in (0, 4)), net(D0[y])] for y in range(b + 1, z)][-90:]
 
 
 def lists(a):

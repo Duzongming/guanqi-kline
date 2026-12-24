@@ -642,6 +642,12 @@ def _remember(k, v):
     return v
 
 
+def _unit(c):
+    """早年日线的量是手还是股：行情服务器来的已经是股，网页来的是手，拿成交额对一下就知道。→ 换成股要乘几。"""
+    r = sorted(b[6] / b[5] / b[4] for b in c if b[5] > 0 and b[6] > 0 and b[4] > 0)
+    return 1 if r and r[len(r) // 2] < 10 else 100
+
+
 def daily(i, net=True):
     """不复权日线（港股按最新价等比复权，美股前复权）。net=False 只用本机文件。"""
     k = (i, net)
@@ -694,8 +700,9 @@ def daily(i, net=True):
             if not c and kind != 'I':
                 c = [[*b[:6], b.v * (b.o + b.h + b.l + b.c) * (2.5 if kind == 'C' else 25)] for b in _fetch_tx(i, 2017 if kind == 'C' else 2005, end)]
             cput('old_' + i, c)
+        u = 10 if kind == 'C' else _unit(c) if kind in 'AE' else 100
         for b in c:
-            old.append(Bar(b[0], b[1], b[2], b[3], b[4], b[5] * (10 if kind == 'C' else 100), b[6]))
+            old.append(Bar(b[0], b[1], b[2], b[3], b[4], b[5] * u, b[6]))
     old = [b for b in old if b.date < first]
     if kind == 'I' and loc:                  # 本机指数量单位是手；新旧来源口径不同的按接缝处比例对齐
         loc = [b._replace(v=b.v * 100) for b in loc]

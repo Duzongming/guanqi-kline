@@ -227,7 +227,15 @@ def lhbs(a):
     P = lhb.Prof()
     r2 = dict(n=n, v={ds[d]: lhb.view(m[d], hid, d, P) for d in sorted(m) if d in ds}, p=P.L)
     if r.entry == 'yao':
-        r2['h'] = {ds[d]: k for d, k in wave.heat(i, ds).items()}
+        with r.lock:
+            ys = [y for y in ds.values() if y >= r.s - 12]
+            hit = [y for y in ys if r.rows[y]['l'] and r.rows[y]['p'][1] >= r.rows[y]['l'][0] - 1e-6 and y >= r.s - 3]
+            for y in hit:                                # 封板时间要看分时，取不到就不说
+                r._fetch(y, y + 1)
+            r2['e'] = {y: wave.today(r, y) for y in ys}
+        S = wave.scene(i, [d for d, y in ds.items() if y in r2['e']])
+        for d, m in S.items():
+            r2['e'][ds[d]]['m'] = m
     return r2
 
 
@@ -238,9 +246,11 @@ def waves(a):
     if act == 'of':
         if a.get('id'):                                  # 没买进过的局不留成绩，按局查；没结算不给
             r = rnd(a)
-            return dict(w=wave.of(r.sid, r.dates[r.s]) if r.done else None)
+            w = wave.of(r.sid, r.dates[r.s]) if r.done else None
+            return dict(w=w, days=wave.story(r.sid, w) if w else [])
         x = db.one('select sid,data from rounds where id=?', I(a, 'rid'))
-        return dict(w=wave.of(x['sid'], json.loads(x['data'])['d0']) if x else None)
+        w = wave.of(x['sid'], json.loads(x['data'])['d0']) if x else None
+        return dict(w=w, days=wave.story(x['sid'], w) if w else [])
     if act == 'deep':
         wave.build(True)
     return wave.lists(a)

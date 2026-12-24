@@ -50,10 +50,12 @@ class T(unittest.TestCase):
     def test_class(self):
         dn = [-.09] * 4 + [0] * 20
         S = dict(a=made(['u'] * 8 + dn), b=made([0, 'u', 'u', 'u'] + dn), c=made([0, 0, 'u', 'u'] + dn), d=made([0, 0, 'u'] + dn), e=made([0] * 40 + ['u'] * 5 + dn))
-        W, H = wave.scan(list(S), S.__getitem__)
+        W, H, M = wave.scan(list(S), S.__getitem__)
         k = {w[0]: w[9] for w in W}
         self.assertEqual(k, dict(a='b', b='x', c='x', e='x'))      # a 妖股兼龙头；e 五连板但没有同行一起涨
-        self.assertEqual(H['T1'][str(S['a'].bars[72].date)], 4)
+        d = str(S['a'].bars[72].date)                       # 那天 a 3连板、b 2连板、c d 首板
+        self.assertEqual((H['T1'][d], M[d][:3]), ([4, 3], [4, 0, 3]))
+        self.assertAlmostEqual(M[d][3], .1, places=2)
 
     def test_spots(self):
         """好坏两种的起点条件一样：都是收盘创新高的日子；差别只在后面。"""
@@ -74,6 +76,23 @@ class T(unittest.TestCase):
             self.assertEqual((r['at'], r['up'], r['left'], r['k']), (3, 3, 6, 'y'))
             self.assertAlmostEqual(r['more'], .77, places=1)
             self.assertIsNone(wave.of('sh600001', s.bars[90].date))
+
+    def test_unit(self):
+        """早年日线的量，来源不同有的是手有的是股，都要换成股。"""
+        self.assertEqual(D._unit([[20150105, 10, 10, 10, 10.0, 5000, 50000]] * 3), 1)
+        self.assertEqual(D._unit([[20150105, 10, 10, 10, 10.0, 50, 50000]] * 3), 100)
+        self.assertEqual(D._unit([[20150105, 10, 10, 10, 10.0, 50, 0]]), 100)
+
+    def test_boards(self):
+        self.assertEqual(wave.boards([1, 0, 0, 0, 0, 1, 0, 1, 1], 8), (4, 3, 2))      # 4天3板，2连板
+        self.assertEqual(wave.boards([0, 1, 0], 2), (2, 1, 0))
+        self.assertEqual(wave.boards([1, 0, 0, 0, 0], 4), (0, 0, 0))
+
+    def test_seal(self):
+        m = [[z, 1] for z in (10, 11, 11, 10.9, 11, 11)]
+        self.assertEqual(wave.seal(m, 11), [2, 1, 1])
+        self.assertEqual(wave.seal(m[:4], 11), [2, 1, 0])
+        self.assertIsNone(wave.seal(m[:1], 11))
 
 
 if __name__ == '__main__':
