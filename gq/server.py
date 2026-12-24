@@ -645,7 +645,7 @@ def aucday(a):
             G['watch'].append(x)
     k = a.get('k') if a.get('k') in G else 'zt'
     L = sorted(G[k], key=dict(zt=lambda x: (-x[8], -x[3]), qiang=lambda x: -x[4], dn=lambda x: x[3]).get(k, lambda x: -x[3]))
-    return dict(dates=ds, date=d, rows=[x + [D.industry(x[0])] for x in L[:200]], more=len(L) if len(L) > 200 else 0, n={k: len(z) for k, z in G.items()}, st=_aucst(), t=v['t'], live=v['live'])
+    return dict(dates=ds, date=d, rows=[x + [D.industry(x[0])] for x in L[:200]], more=len(L) if len(L) > 200 else 0, n={k: len(z) for k, z in G.items()}, st=_aucst(), t=v['t'], live=v['live'], zw=not ups and signals._st['run'])
 
 
 @api('aucone')
