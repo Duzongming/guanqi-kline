@@ -2,7 +2,7 @@
 import datetime as dt, os, shutil, sys, tempfile, unittest
 from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from gq import auc as A, data as D, fetch as F, upd as U
+from gq import auc as A, data as D, fetch as F, live as V, tide as K, upd as U
 
 Z = dt.timezone(dt.timedelta(hours=8))
 at = lambda d, h, m, s=0: dt.datetime(2026, 12, d, h, m, s, tzinfo=Z)         # 24 日是周四
@@ -22,13 +22,16 @@ class T(unittest.TestCase):
         row = struct.pack('<IIIIIfII', 20261223, 1000, 1000, 1000, 1000, 1e6, 50000, 65536)
         for p in [mock.patch.object(D, 'CACHE', self.d), mock.patch.object(A, 'bj', lambda: self.now), mock.patch.object(U, 'ends', lambda: self.end), mock.patch.object(D, 'universe', lambda: {i: dict(kind='A', name=i) for i in IDS}),
                   mock.patch.object(U, '_qt', lambda b: {i: q(10.5, 300, self.day) for i in b}), mock.patch.object(U, '_row', lambda i: row), mock.patch.object(A.D, 'book', self.book), mock.patch.object(D, 'auc_final', lambda i, d: (10.6, 40000)),
-                  mock.patch.dict(A.st, run=False, err='', t=0.0), mock.patch.dict(F.st, ok=True, run=False), mock.patch.object(U, 'go', lambda a=None, *z: self.calls.append(a)), mock.patch.object(U, 'early', lambda: 0)]:
+                  mock.patch.dict(A.st, run=False, err='', t=0.0), mock.patch.dict(F.st, ok=True, run=False), mock.patch.object(U, 'go', lambda a=None, *z: self.calls.append(a)), mock.patch.object(U, 'early', lambda: 0), mock.patch.object(K, 'meta', lambda k: 0)]:
             p.start(); self.addCleanup(p.stop)
         A._have[0] = None; A._ix.clear(); A._off.clear(); A._redo.clear(); A._day[0] = 0; A._chk[0] = A._seen[0] = 0; D._mem.clear()
         self.addCleanup(shutil.rmtree, self.d, True)
 
     def book(self, i, d):
         return [(555, 0, 10.2, 100, -20), (560, 0, 10.4, 200, 10), (564, 57, 10.5, 280, 33)]
+
+    def wipe(self):
+        os.remove(A._path(self.day)); A._have[0] = None; A._ix.clear()
 
     def test_want(self):
         self.assertEqual(A.want(at(24, 9, 25, 0)), 20261223)            # 还没到点，先补上一个交易日
@@ -46,6 +49,41 @@ class T(unittest.TestCase):
         r = A.index(20261224)['ix']['sh600000']; self.assertEqual(r[2:], [10.5, 30000, 3300, 10.0, 50000, 1])
         a, ex = A.get('sh600000', 20261224); self.assertTrue(ex); self.assertEqual(a[0], [0, 10.2, 0, 10000, -2000]); self.assertEqual(a[-1], [10, 10.5, 30000, 30000, 3300])
 
+    def test_two(self):
+        """先存价和量，再补明细；明细没补完就断了要接着补，9:25 的准量不能丢。"""
+        seen = []
+
+        def book(i, d):
+            v = A.index(d)
+            seen.append((v['part'], len(v['ix']), v['ix'][i][3], v['ix'][i][7], len(A.get(i, d)[0])))
+            raise OSError('断了')
+        with mock.patch.object(A.D, 'book', book):
+            A._run(self.day)
+        self.assertEqual(seen, [(True, 3, 30000, 1, 1)] * 3)
+        self.assertTrue(A.part(self.day)); self.assertEqual(A.want(), self.day)
+        self.now = at(24, 10, 0)                                       # 开盘以后再补：报价里已经是盘中的量
+        with mock.patch.object(U, '_qt', lambda b: {i: q(11.0, 9999, self.day) for i in b}), mock.patch.object(D, 'auc_final', lambda i, d: None):
+            self.assertEqual(A.want(), self.day); A._run(self.day)
+        r = A.index(self.day)['ix']['sh600000']; self.assertEqual(r[2:], [10.5, 30000, 3300, 10.0, 50000, 1])
+        self.assertFalse(A.part(self.day)); self.assertEqual(A.want(), 0); self.assertEqual(len(A.get('sh600000', self.day)[0]), 4)
+
+    def test_livebar(self):
+        """盘中的个股页：日线后面接上当天的，训练用的日线不变；报价不是今天的、没开盘、周末都不接。"""
+        B = [D.Bar(20261216 + k, 10, 10.2, 9.9, 10.0, 1000, 1e4) for k in range(8)]
+        m = dict(id='sh600000', kind='A', name='x', code='600000', board='主板', st=False)
+        s = D.Series(m, B, [1.0] * 8, [10] * 8, [None] * 8, [''] * 8, [0.0] * 8, [0] * 8)
+        z = [''] * 40; z[3], z[4], z[5], z[33], z[34], z[30], z[35], z[38] = '10.4', '10.0', '10.1', '10.5', '10.0', '20261224100003', '10.4/300/312000', '1.2'
+        with mock.patch.object(D, 'universe', lambda: {'sh600000': m}), mock.patch.object(D, 'series', lambda i, net=True: s), mock.patch.object(D, 'events', lambda i: []), mock.patch.object(D, 'calendar', lambda: {}), \
+                mock.patch.object(U, '_qt', lambda b: {'sh600000': z}):
+            V._q.clear(); self.now = at(24, 10, 0, 5); r = V.series('sh600000')
+            self.assertEqual(r.bars[-1], D.Bar(20261224, 10.1, 10.5, 10.0, 10.4, 30000, 312000.0)); self.assertEqual(r.limit[-1], (11.0, 9.0)); self.assertEqual(len(s.bars), 8)
+            z[4] = '9.5'; V._q.clear(); r = V.series('sh600000')       # 今天除权，本机还没有资料
+            self.assertEqual((r.ref[-1], r.limit[-1]), (9.5, (10.45, 8.55))); self.assertAlmostEqual(r.factor[-1], 10 / 9.5)
+            for n, d in ((at(24, 9, 0), '20261224'), (at(24, 10, 0), '20261223'), (at(26, 10, 0), '20261224')):
+                self.now = n; z[30] = d + '100003'; V._q.clear(); self.assertIsNone(V.series('sh600000'))
+            z[30] = '20261224100003'; z[5] = '0.00'; self.now = at(24, 10, 0); V._q.clear(); self.assertIsNone(V.series('sh600000'))      # 停牌
+        self.assertTrue(V.on(at(24, 14, 0))); self.assertFalse(V.on(at(24, 15, 2))); self.assertFalse(V.on(at(26, 14, 0)))
+
     def test_zero(self):
         """9:25 刚过报价里量是 0：不当成准的，用撮合明细的量；存坏了的开盘后重取，最多 3 次。"""
         with mock.patch.object(U, '_qt', lambda b: {i: q(10.5, 0, self.day) for i in b}):
@@ -53,7 +91,7 @@ class T(unittest.TestCase):
             self.now = at(24, 9, 31)
             A._run(self.day)
         self.assertEqual(A.index(self.day)['ix']['sh600000'][3], 40000)     # 开盘后取：逐只补准的最终量
-        self.assertFalse(A.bad(self.day))
+        self.assertFalse(A.bad(self.day)); self.wipe()
         with mock.patch.object(A.D, 'book', lambda i, d: [(564, 57, 10.5, 0, 33)]), mock.patch.object(D, 'auc_final', lambda i, d: None), mock.patch.object(U, '_qt', lambda b: {i: q(10.5, 0, self.day) for i in b}):
             A._run(self.day)
             self.assertTrue(A.bad(self.day))
@@ -72,6 +110,7 @@ class T(unittest.TestCase):
         self.assertEqual(A.want(at(24, 10, 0)), 0); self.assertEqual(A.want(at(24, 15, 3)), self.day)
         A._run(self.day); self.assertEqual(A.index(self.day)['ix']['sh600000'][3], 30000); self.assertEqual(A.want(), 0)
         self.assertEqual(A.want(at(24, 15, 3)), 0)
+        self.wipe()
         with z, mock.patch.object(D, 'auc_final', lambda i, d: None):                             # 补不到准的：3 次为止
             self.now = at(24, 15, 3)
             for k in range(3):

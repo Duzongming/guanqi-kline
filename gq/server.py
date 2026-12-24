@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, seat, follow, wave, game, gene, hope, wind, tide, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, seat, follow, wave, game, gene, hope, live, wind, tide, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -637,16 +637,36 @@ def stock(a):
     m = D.universe().get(a.get('sid'))
     if not m:
         raise Reject('没有这个品种')
+    D.LIVE.s = live.series(m['id'])                      # 盘中接上当天的，只管这一个请求
+    try:
+        return _stock(a, m)
+    finally:
+        D.LIVE.s = None
+
+
+def _stock(a, m):
     s = D.series(m['id'])
     n = len(s.bars)
     r = rounds.Round.new('A', 'spec', dict(known=True, sid=m['id'], date=str(s.bars[max(1, n - 2)].date), n='max', pre=min(I(a, 'n', 1500), 5000), kind=m['kind']), None)
     r.i, r.done = len(r.rows) - 1, True
     rounds.LIVE.pop(r.id, None)
-    return r.view(0, True)
+    return dict(r.view(0, True), live=live.tag(m['id'], s.bars[-1].date))
+
+
+@api('live')
+def livev(a):
+    return live.now(a['sid'], bool(a.get('m')))
+
+
+@api('pulse')
+def pulse(a):
+    return live.pulse(a.get('act'))
 
 
 @api('stockmins')
 def stockmins(a):
+    if a['sid'] in D.universe() and (t := live.mins(a['sid'], I(a, 'date'), a.get('au'))):
+        return t
     s = D.series(a['sid'])
     x = next((k for k, b in enumerate(s.bars) if b.date == I(a, 'date')), None)
     if x is None or s.meta['kind'] in 'HU':
@@ -748,7 +768,7 @@ def aucday(a):
             G['watch'].append(x)
     k = a.get('k') if a.get('k') in G else 'zt'
     L = sorted(G[k], key=dict(zt=lambda x: (-x[8], -x[3]), qiang=lambda x: -x[4], dn=lambda x: x[3]).get(k, lambda x: -x[3]))
-    return dict(dates=ds, date=d, rows=[x + [D.industry(x[0])] for x in L[:200]], more=len(L) if len(L) > 200 else 0, n={k: len(z) for k, z in G.items()}, st=_aucst(), t=v['t'], live=v['live'], zw=not ups and signals._st['run'])
+    return dict(dates=ds, date=d, rows=[x + [D.industry(x[0])] for x in L[:200]], more=len(L) if len(L) > 200 else 0, n={k: len(z) for k, z in G.items()}, st=_aucst(), t=v['t'], live=v['live'], part=bool(v.get('part')), zw=not ups and signals._st['run'])
 
 
 @api('aucone')

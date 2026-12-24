@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <!-- 交易日 9:25 和 15:02 到点自动下载：系统闹钟叫起来，开一个前台任务取完就停 -->
+    <!-- 交易日 9:25、15:02、15:36、18:40 到点自动下载：系统闹钟叫起来，开一个前台任务取完就停 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>

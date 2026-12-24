@@ -200,9 +200,14 @@ def sync():
     return True
 
 
+def due():
+    """有底子，并且该有的最近一天还没补上。"""
+    return os.path.exists(PATH) and 0 < whole() < out()
+
+
 def tick():
     """定时看一眼；没补成半小时后再试。"""
-    if time.time() - _at[0] < 1800 or not os.path.exists(PATH) or not whole() or whole() >= out():
+    if time.time() - _at[0] < 1800 or not due():
         return
     _at[0] = time.time()
     threading.Thread(target=_try, daemon=True).start()

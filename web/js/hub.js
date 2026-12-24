@@ -10,12 +10,12 @@ const chips = T.chips = (k, L, v) => '<div class="chips" data-ch="' + k + '">' +
 const none = T.none = (t, s, b) => '<div class="card xe"><h3>' + t + '</h3><p>' + s + '</p>' + (b ? '<div class="row">' + b + '</div>' : '') + '</div>';
 
 // ---- 工具页 ----
-const HUB = [['练习和对战', ['game', 'quiz', 'pred', 'pk', 'hpk']], ['看盘选股', ['stock', 'watch', 'auct', 'wind', 'signals', 'wave']], ['记录和复盘', ['note', 'plan', 'diary', 'tactic', 'fav']]];
-const SAY = { game: '连过 20 天，练整套短线', wind: '涨停按题材分好', stock: '看图、画线、记笔记', quiz: '四选一认形态', pk: '和电脑比收益', hpk: '和以前的自己或朋友比', signals: '每天的涨停和新高', wave: '历史上的妖股、龙头', auct: '9:25 后自动下载', pred: '猜涨跌，马上揭晓', tactic: '写清楚什么时候买卖', note: '每天收盘写几句', plan: '下一步打算怎么做', diary: '真实买卖，自动算盈亏', watch: '分组、排序、看涨跌', fav: '收藏过的训练' };
+const HUB = [['练习和对战', ['guide', 'game', 'quiz', 'pred', 'pk', 'hpk']], ['看盘选股', ['stock', 'watch', 'auct', 'wind', 'signals', 'wave']], ['记录和复盘', ['note', 'plan', 'diary', 'tactic', 'fav']]];
+const SAY = { guide: '怎么用，短线看什么', game: '连过 20 天，练整套短线', wind: '涨停按题材分好', stock: '看图、画线、记笔记', quiz: '四选一认形态', pk: '和电脑比收益', hpk: '和以前的自己或朋友比', signals: '每天的涨停和新高', wave: '历史上的妖股、龙头', auct: '9:25 后自动下载', pred: '猜涨跌，马上揭晓', tactic: '写清楚什么时候买卖', note: '每天收盘写几句', plan: '下一步打算怎么做', diary: '真实买卖，自动算盈亏', watch: '分组、排序、看涨跌', fav: '收藏过的训练' };
 Q.R.tools = async el => {
   const nm = Object.fromEntries(Q.DK); let h = null;
   const tip = k => { if (!h) return ''; const n = h.n[k] || 0, c = n + ' 条'; return { quiz: h.quiz.left === null ? '做对 ' + h.quiz.done : '今天剩 ' + h.quiz.left + ' 题', pk: h.pk.tier, hpk: h.hpk.n ? h.hpk.ahead + '/' + h.hpk.n + ' 领先' : '', pred: n ? c : '', tactic: n ? n + ' 套' : '', note: h.note ? '今天写了' : n ? '<em>今天没写</em>' : '', plan: h.due ? '<em>' + h.due + ' 条到期</em>' : n ? c : '', diary: n ? c : '', watch: n ? n + ' 只' : '', fav: h.fav ? h.fav + ' 条' : '' }[k] || ''; };
-  const draw = () => { el.innerHTML = wrap(hd('工具') + HUB.map(([t, L]) => '<h3 class="mg">' + t + '</h3><div class="hub">' + L.map(k => '<button data-g="' + k + '">' + Q.icOf(k) + '<span><b>' + nm[k] + '</b><small>' + SAY[k] + '</small></span><u>' + tip(k) + '</u></button>').join('') + '</div>').join('')); };
+  const draw = () => { el.innerHTML = wrap(hd('工具', '', Q.frs()) + HUB.map(([t, L]) => '<h3 class="mg">' + t + '</h3><div class="hub">' + L.map(k => '<button data-g="' + k + '">' + Q.icOf(k) + '<span><b>' + nm[k] + '</b><small>' + SAY[k] + '</small></span><u>' + tip(k) + '</u></button>').join('') + '</div>').join('')); };
   let dead = false; draw(); api('hub', {}, 1).then(r => { if (!dead) { h = r; draw(); } }).catch(() => { });
   el.onclick = e => { const b = e.target.closest('[data-g]'); if (b) Q.go(b.dataset.g); }; return () => { dead = true; el.onclick = null; };
 };

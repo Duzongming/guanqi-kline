@@ -1,5 +1,5 @@
 """每天的集合竞价：9:25 以后把全部 A 股的一次取下来，存成一个文件（data/cache/auc_日期.bin）；到点自动取，收盘后自动补日线。
-9:25 到 9:30 之间取，报价里有了量就是竞价成交量，是准的；报价还没给量，先用撮合明细的。错过了再取，只有撮合明细和开盘价：高开低开多的、成交额大的逐只补准，其余的量是最后一次撮合的估算。"""
+9:25 到 9:30 之间取，分两步：先用批量报价把全部股票的价和量存下来（十来秒），再逐只补撮合明细。报价里有了量就是竞价成交量，是准的；报价还没给量，先用撮合明细的。错过了再取，只有撮合明细和开盘价：高开低开多的、成交额大的逐只补准，其余的量是最后一次撮合的估算。"""
 import concurrent.futures as cf
 import datetime as dt
 import json, os, struct, threading, time, zlib
@@ -40,7 +40,7 @@ def dates():
     return _have[0]
 
 
-def write(d, R, live):
+def write(d, R, live, part=False):
     """R: {品种: ([价, 量(股), 未匹配(股), 昨收, 昨天的量(股), 量准不准], 明细)}"""
     b, ix = [], {}
     n = 0
@@ -49,7 +49,7 @@ def write(d, R, live):
         ix[i] = [n, len(z)] + s
         b.append(z)
         n += len(z)
-    h = zlib.compress(json.dumps(dict(live=live, t=time.time(), ix=ix), separators=(',', ':')).encode(), 6)
+    h = zlib.compress(json.dumps(dict(live=live, part=part, t=time.time(), ix=ix), separators=(',', ':')).encode(), 6)
     p = _path(d)
     with open(p + '.tmp', 'wb') as f:
         f.write(b'AUC1' + struct.pack('<I', len(h)) + h + b''.join(b))
@@ -81,6 +81,11 @@ def index(d):
             _ix.pop(next(iter(_ix)), None)
         _ix[d] = v
     return _ix[d]
+
+
+def part(d):
+    """这天只存了价和量，逐笔明细还没补上。"""
+    return bool((index(d) or {}).get('part'))
 
 
 def get(i, d):
@@ -134,6 +139,12 @@ def _book(i, d, q):
     return r
 
 
+def _pv(i, r=None):
+    """日线最后一根的成交量（股）。"""
+    r = r or upd._row(i)
+    return struct.unpack('<I', r[24:28])[0] * (100 if r[30:32] == b'\x64\xc3' else 1) if r else 0
+
+
 def grab(d):
     """取 d 这天全部 A 股的竞价，返回取到几只；0 是那天没有竞价（休市），-1 是有报价但明细还没给全。"""
     n = bj()
@@ -146,6 +157,14 @@ def grab(d):
         if _sec(n) < SOON or d in dates():
             return -1                                    # 报价里多数还没有竞价量：9:25 的结果还没出来，过一会再取
         live = False                                     # 等了一会还没有：先用撮合明细的，标成估算，报价有了量再换
+    ix = (index(d) or {}).get('ix', {})
+    keep = {i: r for i, r in ix.items() if r[7] and r[3]}    # 9:25 就存准了的，后来重取也用它的价和量
+    if live and not ix:
+        first = {i: ([q[2], q[3], 0, q[0], _pv(i), 1], [[10, q[2], q[3]]]) for i, q in Q.items() if q[2] and q[3]}
+        if first:
+            write(d, first, True, True)
+            st.update(date=d)
+            keep = {}
     R, bad, done = {}, [0], [0]
 
     def one(i):
@@ -162,13 +181,15 @@ def grab(d):
                     return
                 pre, o, pv = b[k - 1].c, b[k].o, b[k - 1].v
             else:
-                o, pv = 0, row[6] * (100 if r[30:32] == b'\x64\xc3' else 1) if row else 0
+                o, pv = 0, _pv(i, r)
             if not q and not pre:
                 return
             ref = q[0] if q else pre
             bk = _book(i, d, q)
             if q and q[2] is not None:
                 p, v, ex = q[2], q[3], 1
+            elif i in keep:
+                p, v, ex = keep[i][2], keep[i][3], 1
             else:
                 p, v, ex = (q[1] if q else o) or (bk[-1][2] if bk else 0), bk[-1][3] * 100 if bk else 0, 0
             if not bk and not v:
@@ -227,6 +248,8 @@ def _has(d, n):
     """这天存好了；存坏了的开盘以后重取，每天最多 3 次。全是估算的，开盘前等报价有了量就换，收盘后再补一遍准的。"""
     if d not in dates():
         return False
+    if part(d) and _redo.get('p%d' % d, 0) < 4:          # 明细没补完就断了
+        return False
     s = _sec(n)
     if rough(d) and (OPEN <= s < BELL if d == _num(n) and s < CLOSE else _redo.get(-d, 0) < 3):
         return False
@@ -256,6 +279,8 @@ def _run(d):
     finally:
         if d in dates() and bad(d):
             _redo[d] = _redo.get(d, 0) + 1
+        if part(d):
+            _redo['p%d' % d] = _redo.get('p%d' % d, 0) + 1
         if d in dates() and rough(d) and (d != _num(bj()) or _sec(bj()) >= CLOSE):
             _redo[-d] = _redo.get(-d, 0) + 1
         st.update(run=False, t=time.time())
@@ -285,6 +310,9 @@ def tick(n=None):
         go(want(n))
     if upd._st['run']:
         return
+    from . import tide
+    if tide.meta('ver') and tide.ready():                # 日线一补上就接着算涨停档案，不等打开页面
+        warm()
     from . import tdxsync
     if tdxsync.need():                                   # 补完的日线写回本机通达信（打开了这个选项才写）
         tdxsync.run()
@@ -298,6 +326,26 @@ def tick(n=None):
         if time.time() - _day[0] > 300:
             _day[0] = time.time()
             upd.go('fix')
+
+
+_warm = [None]
+
+
+def warm():
+    """有了新的一天，先把「最强风口」算一遍，打开时不用等。手机上不提前算，省电。"""
+    from . import hope, tide, wind
+    k = tide.meta('last'), (dates() or [0])[0]
+    if D.SMALL or tide.st['run'] or k == _warm[0] or tide.meta('ver') != tide.VER:
+        return
+    _warm[0] = k
+
+    def run():
+        try:
+            wind.page()
+            hope.many([r['i'] for r in tide.day(k[0])['L'] if r['n']], k[0])
+        except Exception as e:
+            print('提前算没有成功：', e)
+    threading.Thread(target=run, daemon=True).start()
 
 
 def loop():
@@ -318,13 +366,27 @@ def start():
 
 def once(limit=480):
     """手机的定时任务用：把到点的事做完再返回。"""
-    end = time.time() + limit
+    from . import tide
+    end, bad = time.time() + limit, 0
     _day[0] = st['t'] = 0
     while time.time() < end:
         tick()
         time.sleep(1)
         if not st['run'] and not upd._st['run']:
             n = bj()
-            if not (want(n) and OPEN <= _sec(n) < BELL + 180):
-                return
-            time.sleep(5)
+            if want(n) and OPEN <= _sec(n) < BELL + 180:
+                time.sleep(5)
+                continue
+            late = n.weekday() < 5 and CLOSE <= _sec(n) < CLOSE + 1800 and upd.ends() < upd._today()      # 刚收盘，服务器可能还没给
+            if (late or st['err'] or upd._st['err']) and bad < 4:            # 没取成的过一会再试，不等下一次闹钟
+                bad += 1
+                time.sleep(40)
+                _day[0] = st['t'] = 0
+                continue
+            break
+    if tide.meta('ver'):                                 # 涨停档案接上新的一天
+        tide.ready()
+        while tide.st['run'] and time.time() < end:
+            time.sleep(.5)
+    if lhb.due():
+        lhb._try()

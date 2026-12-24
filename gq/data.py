@@ -895,13 +895,30 @@ def rnd(x, n=2):
 _ser = {}
 
 
+LIVE = threading.local()                                 # 盘中的个股页：这一个请求里用接上当天行情的日线，见 live.py
+
+
 def series(i, net=True):
     """日线 + 每根的后复权因子、除权参考昨收、涨跌停价、除权文字、流通股本、停牌天数。"""
+    v = getattr(LIVE, 's', None)
+    if v and v.meta['id'] == i:
+        return v
     k = (i, net)
     if k in _ser:
         return _ser[k]
     m = universe()[i]
-    bars = daily_safe(i) if net else daily(i, False)
+    s = build(m, daily_safe(i) if net else daily(i, False), net)
+    while len(_ser) > (6 if SMALL else 60):
+        try:
+            _ser.pop(next(iter(_ser)))
+        except Exception:                                # 别的线程同时在删
+            break
+    _ser[k] = s
+    return s
+
+
+def build(m, bars, net=True):
+    i = m['id']
     n = len(bars)
     A = m['kind'] == 'A'
     ev = events(i) if m['kind'] in 'AE' and n else []
@@ -956,14 +973,7 @@ def series(i, net=True):
             a, z = cal.get(bars[x - 1].date), cal.get(b.date)
             if a is not None and z is not None and z - a > 1:
                 halt[x] = z - a - 1
-    s = Series(m, bars, fac, ref, lim, lab, shr, halt)
-    while len(_ser) > (6 if SMALL else 60):
-        try:
-            _ser.pop(next(iter(_ser)))
-        except Exception:                                # 别的线程同时在删
-            break
-    _ser[k] = s
-    return s
+    return Series(m, bars, fac, ref, lim, lab, shr, halt)
 
 
 _cal = None
@@ -1065,7 +1075,7 @@ def auction(i, date):
         return []
     from . import auc
     day = auc.get(i, date) if m['kind'] == 'A' else None     # 每天自动下载的整天竞价
-    if day and day[1]:
+    if day and day[1] and not auc.part(date):
         return day[0]
     k = ('ax' if m['kind'] == 'C' else 'aw') + '_%s_%s' % (i, str(date)[:6])
     mo = _mem.get(('m', k))

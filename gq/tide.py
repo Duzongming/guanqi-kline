@@ -140,10 +140,10 @@ def _build():
 def _grow():
     """接上新的交易日，不重算以前的。"""
     try:
-        a, now = meta('last'), time.localtime()
+        from . import upd
+        a, t = meta('last'), upd._today()
         T = scan([i for i, m in D.universe().items() if m['kind'] == 'A' and m['board'] != '北交所' and not D.is_st(m)], lambda i: D.series(i, False), a + 1, lambda x: st.update(p=x))
-        if now.tm_hour * 60 + now.tm_min < 905:          # 没收盘，今天的不算
-            T.pop(int(time.strftime('%Y%m%d')), None)
+        T = {d: v for d, v in T.items() if d <= t}       # 没收盘，今天的不算
         with _l:
             k = con()
             k.execute('begin')
@@ -165,9 +165,9 @@ def put(k, T):
 
 def newest():
     """本机日线到哪天了（已收盘的）。"""
-    c, now = D.calendar(), time.localtime()
-    t = int(time.strftime('%Y%m%d'))
-    return next((d for d in reversed(c) if d < t or d == t and now.tm_hour * 60 + now.tm_min >= 905), 0)
+    from . import upd
+    t = upd._today()
+    return next((d for d in reversed(D.calendar()) if d <= t), 0)
 
 
 def ready():
@@ -281,6 +281,10 @@ def _facts():
     with _fl:
         if _ft[0] is None or _ft[0][0] != (meta('t'), meta('last')):
             key = meta('t'), meta('last')
+            c = D.cget('facts1')
+            if c and tuple(c[0]) == key:                 # 上次算好存着的
+                _ft[0] = key, c[1], *({tuple(k): v for k, v in L} for L in c[2:])
+                return _ft[0]
             ds, X = market()
             H = [heat(k, X) for k in range(len(X))]
             with _l:
@@ -318,6 +322,7 @@ def _facts():
                     P[0 if x[0] < lo else 2 if x[0] > hi else 1].append(x)
                 return dict(lo=lo, hi=hi, T=[[c[0], c[2], c[3], c[4]] if len(p) >= 20 else None for p in P for c in [cut(p) if p else None]])
             _ft[0] = key, {c: [len(L)] + [mean(L, j) for j in range(5)] + [round(sum(x[5] for x in L) / max(1, sum(x[5] + x[6] for x in L)), 3)] for c, L in R.items()}, {k: cut(L) for k, L in A.items()}, {k: cut(L) for k, L in B.items()}, {k: three(L) for k, L in A.items() if len(L) >= 100}
+            D.cput('facts1', [key, _ft[0][1], *[list(x.items()) for x in _ft[0][2:]]])
         return _ft[0]
 
 

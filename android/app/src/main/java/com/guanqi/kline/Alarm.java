@@ -5,9 +5,9 @@ import android.content.*;
 import android.os.Build;
 import java.util.*;
 
-/** 交易日 9:25 和 15:02 的闹钟。节假日也会响，程序自己看出休市就结束。 */
+/** 交易日 9:25 竞价、15:02 日线、15:36 核对盘后交易、18:40 龙虎榜的闹钟。节假日也会响，程序自己看出休市就结束。 */
 public class Alarm extends BroadcastReceiver {
-    private static final int[][] AT = {{9, 25, 20}, {15, 2, 30}};
+    private static final int[][] AT = {{9, 25, 17}, {15, 2, 30}, {15, 36, 30}, {18, 40, 0}};
 
     /** 定下一次；第一次装好数据以后才开始定。 */
     static void next(Context c) {
