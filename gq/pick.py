@@ -10,7 +10,7 @@ MARKET = ('fanbao', 'dragon', 'daban') + AUC
 
 
 OPEN = AUC + ('erban', 'fanhe')   # 停在信号当天开盘的
-STOCK = MARKET + ('ultra', 'erban', 'fanhe', 'zhaban', 'hui', 'tupo', 'cai', 'di', 'chaodi', 'gao', 'heng', 'xin', 'zuot')      # 只有A股，只走日线或分时
+STOCK = MARKET + ('ultra', 'erban', 'fanhe', 'zhaban', 'hui', 'tupo', 'cai', 'di', 'chaodi', 'gao', 'heng', 'xin', 'zuot', 'yao')      # 只有A股，只走日线或分时
 
 
 class NoPick(Exception):
@@ -349,6 +349,9 @@ def pick(kind, entry, n, cfg, tries=100):
     if df in ('easy', 'normal', 'hard', 'hell') and entry not in ('up', 'dn'):
         want = 1 if R.random() < RULES[df] else -1
     minpre = int(cfg.get('minpre') or 60)
+    if entry == 'yao':
+        from . import wave
+        return wave.draw(n, cfg, a, b, minpre)
     if entry in MARKET:
         return market(entry, n, cfg, a, b, minpre, want)
     if entry == 'xin' and not cfg.get('sid'):            # 先按上市日期挑，免得大多抽到老股票

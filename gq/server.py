@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, seat, follow, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, seat, follow, wave, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -225,7 +225,25 @@ def lhbs(a):
         i, hid = r.sid, bool(r.entry == 'naked' or r.cfg.get('mult')) and not r.done
     m = lhb.of(i, max(ds)) if ds and r.kind in 'AC' else {}
     P = lhb.Prof()
-    return dict(n=n, v={ds[d]: lhb.view(m[d], hid, d, P) for d in sorted(m) if d in ds}, p=P.L)
+    r2 = dict(n=n, v={ds[d]: lhb.view(m[d], hid, d, P) for d in sorted(m) if d in ds}, p=P.L)
+    if r.entry == 'yao':
+        r2['h'] = {ds[d]: k for d, k in wave.heat(i, ds).items()}
+    return r2
+
+
+@api('wave')
+def waves(a):
+    """妖股、龙头名录；结算以后按成绩号看那一局的股票是哪种、走到哪了。"""
+    act = a.get('act')
+    if act == 'of':
+        if a.get('id'):                                  # 没买进过的局不留成绩，按局查；没结算不给
+            r = rnd(a)
+            return dict(w=wave.of(r.sid, r.dates[r.s]) if r.done else None)
+        x = db.one('select sid,data from rounds where id=?', I(a, 'rid'))
+        return dict(w=wave.of(x['sid'], json.loads(x['data'])['d0']) if x else None)
+    if act == 'deep':
+        wave.build(True)
+    return wave.lists(a)
 
 
 @api('seat')

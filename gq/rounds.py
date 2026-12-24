@@ -26,7 +26,8 @@ A_ENTRY = {   # 名称, 根数, 选题条件
     'dragon': ('龙头战法训练', 60, 'dragon'), 'ultra': ('超短线训练', 10, 'ultra'), 'daban': ('打板训练', 20, 'daban'),
     'erban': ('一进二训练', 10, 'erban'), 'fanhe': ('反核训练', 10, 'fanhe'), 'zhaban': ('炸板次日训练', 20, 'zhaban'), 'hui': ('龙回头训练', 30, 'hui'),
     'tupo': ('放量突破训练', 60, 'tupo'), 'cai': ('缩量回踩训练', 60, 'cai'), 'di': ('底部放量训练', 60, 'di'), 'chaodi': ('超跌抄底训练', 60, 'chaodi'),
-    'gao': ('高位长阴训练', 60, 'gao'), 'heng': ('横盘变盘训练', 100, 'heng'), 'xin': ('次新股训练', 60, 'xin'), 'zuot': ('做T训练', 5, 'zuot')}
+    'gao': ('高位长阴训练', 60, 'gao'), 'heng': ('横盘变盘训练', 100, 'heng'), 'xin': ('次新股训练', 60, 'xin'), 'zuot': ('做T训练', 5, 'zuot'),
+    'yao': ('妖股龙头训练', 40, 'yao')}
 B_ENTRY = {'blind': ('双盲训练', 'A', 150), 'zt': ('涨停训练', 'A', 50), 'index': ('指数训练', 'I', 150), 'fut': ('期货训练', 'F', 50),
            'hk': ('港股训练', 'H', 150), 'us': ('美股训练', 'U', 150), 'cb': ('可转债训练', 'C', 50), 'etf': ('ETF训练', 'E', 150),
            'spec': ('指定训练', None, 150), 'signal': ('K线回测', 'A', 50), 'pred': ('随机选股', 'A', 50), 'quiz': ('去练习', 'A', 150)}
@@ -88,7 +89,7 @@ class Round:
         elif self.tf != 'd' and not cfg.get('from') and not cfg.get('sid'):
             cfg = dict(cfg)
             cfg['from'] = '20120101'
-        auf = kind in 'AE' and cfg.get('auf') and not has       # 优先抽有完整集合竞价的日子
+        auf = kind in 'AE' and cfg.get('auf') and not has and entry != 'yao'       # 优先抽有完整集合竞价的日子
         need = {'5': max(2, (n + 47) // 48 + 1), '60': max(2, (n + 3) // 4 + 1)}.get(self.tf, n)
         if cfg.get('date'):                              # 指定股票 + 起点
             m = D.universe().get(cfg.get('sid'))

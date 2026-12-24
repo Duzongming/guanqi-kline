@@ -54,9 +54,9 @@ Q.lhb = (host, st, g, h) => {
     const pub = h.pub() && st.bars.length && st.bars[0][18], key = pub ? V().sid + '/' + st.bars.length : ''; if (pub ? key === pubd : c <= n) return; busy = true; const g0 = gen;
     try {
       if (pub) { const at = {}; st.bars.forEach((b, i) => { at[b[18]] = i; }); const r = await api('lhb', { sid: V().sid, from: st.bars[0][18], to: st.bars[st.bars.length - 1][18] }, 1), H = {}; link(r); for (const d in r.d) if (at[d] !== undefined) H[at[d]] = r.d[d]; st.lh = H; n = st.bars.length; pubd = key; }
-      else { const r = await api('lhb', { id: V().id, have: n }, 1); if (g0 === gen) { Object.assign(st.lh, link(r)); n = r.n; } }
+      else { const r = await api('lhb', { id: V().id, have: n }, 1); if (g0 === gen) { Object.assign(st.lh, link(r)); Object.assign(st.hot = st.hot || {}, r.h); n = r.n; } }
     } catch (e) { wait = Date.now() + 15000; setTimeout(up, 15200); if (!said) { said = 1; Q.toast('龙虎榜没有取到，稍后自动再试'); } }
-    busy = false; if (h.dead()) return; g.draw(); draw(); if (Date.now() >= wait && !h.pub() && shutn() !== n) up();
+    busy = false; if (h.dead()) return; h.on && h.on(); g.draw(); draw(); if (Date.now() >= wait && !h.pub() && shutn() !== n) up();
   };
   g.onlhb = k => { if (P.k === k && pin === k) { pin = null; shut = k; return P.hide(); } pin = k; draw(); };
   return { up, draw, close() { if (P.k === null) return false; P.x(P.k); return P.hide(); } };
@@ -66,10 +66,19 @@ Q.lhb.fixed = async (host, st, g, get) => {
   st.lh = {}; if (Q.S.pref.lhb === 'off') return; const P = panel(host, st, g, () => '图上圆点那天'); g.onlhb = k => P.k === k ? P.hide() : P.show(k, false);
   try { const r = await get(); st.lh = link(r); g.draw(); } catch (e) { }
 };
+const pr = v => Math.round(v * 100) + '%', tag = t => t[0] === '@' ? '<em class="kn">' + esc(t.slice(1)) + '</em>' : '<em class="kt" title="' + (TIP[t] || '') + '">' + t + '</em>';
 Q.lhb.t = { short, sums, link };
+// 妖股龙头训练：右边一直列着这一波每天的榜，新的在上面，点一条在图上看整张
+Q.lhb.flow = (st, V) => {
+  const s = V.s, K = Object.keys(st.lh || {}).map(Number).filter(k => k >= s - 12).sort((a, b) => b - a), last = V.sub === 9999 || V.done ? V.i : V.i - 1, hot = (st.hot || {})[last];
+  const at = k => V.done && st.bars[k] && st.bars[k][18] ? Q.day(st.bars[k][18]) : k === s ? '开局那天' : k < s ? '开局前 ' + (s - k) + ' 天' : '第 ' + (k - s) + ' 天';
+  const who = q => { const o = []; for (const r of q.B) if (r[1] > r[2]) for (const t of KIND[r[3]] ? [KIND[r[3]]] : r[4] ? (r[4].k ? ['@' + r[4].k] : []).concat(r[4].t) : []) if (!o.includes(t)) o.push(t); return o.slice(0, 4).map(tag).join(''); };
+  return '<h4>龙虎榜流水<span>' + (hot === undefined || V.done ? '' : '同行业' + (last === V.i ? '今天' : '昨天') + '涨停 ' + hot + ' 只') + '</span></h4>' + (K.length ? K.map(k => { const q = st.lh[k][0]; return '<button data-lk="' + k + '"><b>' + at(k) + '</b><span>' + (q.d === 1 ? '' : span(q) + ' ') + esc(q.w[0]) + '</span><u class="' + cl(q.b - q.s) + '">' + sg(q.b - q.s) + '</u><small>' + (who(q) ? who(q) + '在买' : '普通营业部在买') + '</small></button>'; }).join('') : '<p class="sub">最近还没上过榜。上榜那天收盘后，这里会多一条。</p>');
+};
+const CLS = { y: '妖股', l: '行业龙头', b: '妖股，也是行业龙头', x: '中途失败的' };
+Q.lhb.wave = (w, r) => { if (!w) return ''; const P = v => '<b class="' + cl(v) + '">' + Q.pct(v) + '</b>'; return '<h4>这是哪种股票<span>' + (CLS[w.k] || '没归类') + '</span></h4><p>这一波 ' + w.days + ' 天，' + w.n + ' 个涨停，一共涨 ' + P(w.gain) + (w.r10 >= .8 ? '，最猛的 10 天涨 ' + P(w.r10) : '') + '；见顶后 10 天最多跌 ' + P(w.drop) + '。</p><p>你开局时已经涨了 ' + P(w.got) + '（' + w.up + ' 个涨停），' + (w.left <= 0 ? '那天就是最高收盘' : w.left <= 2 ? '离见顶只剩 ' + w.left + ' 天' : '离见顶还有 ' + w.left + ' 天，还能涨 ' + P(w.more)) + '。你这一局 ' + P(r || 0) + '。</p>' + (w.hot ? '<p class="sub">' + (w.hy ? esc(w.hy) + '：' : '') + '这一波同行业一天最多 ' + w.hot + ' 只涨停' + (w.peer ? '，别家涨停最多的有 ' + w.peer + ' 个' : '') + '。行业按现在的分类，只是近似。</p>' : ''); };
 
 // ---- 跟榜复盘：买之前榜上是谁在买 ----
-const pr = v => Math.round(v * 100) + '%', tag = t => t[0] === '@' ? '<em class="kn">' + esc(t.slice(1)) + '</em>' : '<em class="kt" title="' + (TIP[t] || '') + '">' + t + '</em>';
 Q.lhb.stat = r => { const L = r.rows.concat(r.no ? [r.no] : []); if (!r.rows.length) return '<h3>跟着龙虎榜买</h3><p class="sub">还没有在上榜后三天内买入的记录。以后每次买之前榜上是谁在买，这里会自动记，看看跟哪类席位赚钱、跟哪类亏钱。</p>'; return '<h3>跟着龙虎榜买</h3><table class="lfs"><tr><th>买之前谁在净买</th><th>笔数</th><th>赚钱</th><th>平均每笔</th></tr>' + L.map(x => '<tr' + (x.n < 10 ? ' class="few"' : '') + '><td>' + (x.k === '没上榜' ? '没上榜' : tag(x.k)) + '</td><td>' + x.n + '</td><td>' + pr(x.win) + '</td><td class="' + cl(x.avg) + '">' + Q.pct(x.avg) + '</td></tr>').join('') + '</table><p class="sub">看的是买入前三天内最近一张榜。一张榜上常有好几类，会各算一次。不到 10 笔的颜色淡，先别当真。' + (r.miss ? '有些记录的榜没有取到，没算进来。' : '') + '</p>'; };
 Q.lhb.one = r => { const L = r.one || []; return L.some(x => x.at) ? '<b>买之前的龙虎榜</b>' + L.map((x, i) => '<div class="lfo"><span>第 ' + (i + 1) + ' 笔 <b class="' + cl(x.rate) + '">' + Q.pct(x.rate) + '</b></span><span>' + (x.at ? (x.t.length ? x.t.map(tag).join('') + '在买' : '没有席位净买') : '前三天没上榜') + '</span></div>').join('') : ''; };
 })(window);
