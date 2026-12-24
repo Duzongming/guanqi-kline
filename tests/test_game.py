@@ -157,6 +157,31 @@ class Tide(unittest.TestCase):
         self.assertEqual(c([.6, .6, .6, .4, .4, .4]), '退潮')
         self.assertIsNone(tide.cycle(5, H=[None] + [.5] * 5))
 
+    def test_grade(self):
+        g = lambda *L: tide.GRADE[tide.grade(L)]
+        self.assertEqual([g(), g('ice'), g('ice', 'few'), g('many'), g('peak', 'jhigh', 'dear')], ['一般', '一般', '好做', '谨慎', '风险大'])
+        self.assertEqual(g('split', 'panic', 'few', 'drop'), '谨慎')            # 分歧、高潮最好也只算谨慎
+
+    def test_touch(self):
+        """四种打法：触板价买、第二天开盘卖，炸板的也算，一字的不算。"""
+        r = lambda i, n, p, hit, yz, chg, dd, gap=0: [i, n, p, hit, yz, chg, gap, 5, 1, 0, 0, 1, 1, 0, dd]
+        L = [r('a', 1, 0, 1, 0, .1, 0), r('b', 0, 0, 1, 0, .05, -.05), r('c', 2, 1, 1, 0, .1, 0), r('d', 3, 2, 1, 1, .1, 0), r('e', 1, 0, 1, 0, .1, 0), r('f', 0, 2, 0, 0, .02, 0)]
+        N = [r(i, 0, 1, 0, 0, 0, 0, gap) for i, gap in (('a', .1), ('b', -.02), ('c', -.05), ('d', .1), ('e', .03), ('f', 0))]
+        A, B, C, E = tide._touch({'e'}, L, N)
+        self.assertAlmostEqual(A[0], (.1 + 1.05 * .98 / 1.1 - 1) / 2)
+        self.assertEqual((A[1:], B[1:], C, E[1:]), ([2, 1], [1, 1], None, [1, 1]))
+        self.assertAlmostEqual(B[0], -.05)
+        self.assertAlmostEqual(E[0], .03)
+
+    def test_signs_past(self):
+        """提示只看当天和以前。"""
+        import random
+        random.seed(5)
+        m = lambda: dict(up=random.randint(5, 99), top=random.randint(2, 9), ret=random.random(), jin=random.random(), gap=random.random(), down=random.randint(0, 50))
+        A = [m() for _ in range(300)]
+        B = A[:280] + [m() for _ in range(20)]
+        self.assertEqual([tide.signs(k, A) for k in range(260, 280)], [tide.signs(k, B) for k in range(260, 280)])
+
     def test_past_only(self):
         """改掉后面的日子，前面的温度和强度不能变。"""
         import random

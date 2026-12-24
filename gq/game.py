@@ -275,6 +275,8 @@ def show(gid, g=None):
             j = bisect.bisect_left(tide.market()[0], g['ds'][t])
             o['now'] = [{a: tide.market()[1][y][a] for a in ('up', 'down', 'zha', 'top', 'ret', 'lret')} for y in (j, j - 1)]
         if g['stage'] == 'open':
+            if o['back']:                                    # 周期已经判过了，才给提示；只用到刚收盘那天
+                o['back']['tip'] = tide.tips(bisect.bisect_left(tide.market()[0], g['ds'][t - 1]))
             o['K'], o['dawn'] = [], dawn(g, t)
             was = {r['i']: r['n'] for r in tide.day(g['ds'][t - 1])['L']}
             for x in p['K']:

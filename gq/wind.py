@@ -164,7 +164,7 @@ def sheet(k):
     nm = lambda c: c[2:] if c[:2] == 'g:' else inds()[1].get(c, '')
     c, L = tide.cycle(k), leaders(k)
     seals([x[0]['i'] for x in L if x[0]['n']], ds[k])          # 一起取，比一只只快
-    return dict(d0=ds[k], cyc=c and dict(c=c[0], f=tide.facts().get(c[0])), mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], g=gene.brief(r['i'], ds[k]), role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=hope.expect(r, k), p=GP[p]) for r, a, y, c, p in L])
+    return dict(d0=ds[k], cyc=c and dict(c=c[0], f=tide.facts().get(c[0])), tip=tide.tips(k), mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], g=gene.brief(r['i'], ds[k]), role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=hope.expect(r, k), p=GP[p]) for r, a, y, c, p in L])
 
 
 def mine(p, plans):

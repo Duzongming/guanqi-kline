@@ -281,15 +281,16 @@ def _facts():
     with _fl:
         if _ft[0] is None or _ft[0][0] != (meta('t'), meta('last')):
             key = meta('t'), meta('last')
-            c = D.cget('facts1')
-            if c and tuple(c[0]) == key:                 # 上次算好存着的
-                _ft[0] = key, c[1], *({tuple(k): v for k, v in L} for L in c[2:])
-                return _ft[0]
+            c = D.cget('facts3')
             ds, X = market()
+            # 上次算好存着的。手机算一遍要十几秒：八年的统计差几天几乎没变化，两周内的接着用
+            if c and (tuple(c[0]) == key or D.SMALL and c[0][0] == key[0] and c[0][1] in ds[-10:]):
+                _ft[0] = key, c[1], *({tuple(k): v for k, v in L} for L in c[2:5]), c[5], c[6]
+                return _ft[0]
             H = [heat(k, X) for k in range(len(X))]
             with _l:
                 Z = dict(con().execute('select d,z from d where d>=20180101').fetchall())
-            R, A, B, was = {}, {}, {}, None
+            R, A, B, was, days, W, old, brk = {}, {}, {}, None, [], [], [], set()
             for k in range(bisect.bisect_left(ds, 20180101), len(X)):
                 L = json.loads(zlib.decompress(Z[ds[k]]))
                 if was:
@@ -306,7 +307,11 @@ def _facts():
                             B.setdefault((n, gate(r[6])), []).append(v)
                     if c and q:
                         m = X[k]
+                        days.append((k - 1, sum(q) / len(q)))
                         R.setdefault(c[0], []).append((m['gap'], m['ret'], m['jin'], sum(q) / len(q), sum(q) > 0, X[k - 1]['up'], X[k - 1]['zha']))
+                if k - 2 >= bisect.bisect_left(ds, 20180101):
+                    W.append((k - 2, _touch(brk, old, L)))
+                brk, old = {r[0] for r in old if r[2] >= 2 and not r[1]}, L       # 上一天断板的，对上今天买的
                 was = {r[0]: r for r in L if r[1]}
             mean = lambda L, j: round(sum(x[j] for x in L) / len(L), 4)
 
@@ -321,9 +326,109 @@ def _facts():
                 for x in L:
                     P[0 if x[0] < lo else 2 if x[0] > hi else 1].append(x)
                 return dict(lo=lo, hi=hi, T=[[c[0], c[2], c[3], c[4]] if len(p) >= 20 else None for p in P for c in [cut(p) if p else None]])
-            _ft[0] = key, {c: [len(L)] + [mean(L, j) for j in range(5)] + [round(sum(x[5] for x in L) / max(1, sum(x[5] + x[6] for x in L)), 3)] for c, L in R.items()}, {k: cut(L) for k, L in A.items()}, {k: cut(L) for k, L in B.items()}, {k: three(L) for k, L in A.items() if len(L) >= 100}
-            D.cput('facts1', [key, _ft[0][1], *[list(x.items()) for x in _ft[0][2:]]])
+            _ft[0] = key, {c: [len(L)] + [mean(L, j) for j in range(5)] + [round(sum(x[5] for x in L) / max(1, sum(x[5] + x[6] for x in L)), 3)] for c, L in R.items()}, {k: cut(L) for k, L in A.items()}, {k: cut(L) for k, L in B.items()}, {k: three(L) for k, L in A.items() if len(L) >= 100}, _signs(days, X, H), _ways(W, ds, X, H)
+            D.cput('facts3', [key, _ft[0][1], *[list(x.items()) for x in _ft[0][2:5]], *_ft[0][5:]])
         return _ft[0]
+
+
+# ---------- 第二天的提示 ----------
+# 收盘后能看到的盘面情况，哪些历史上能分出第二天好坏。2018～2022 和 2023 以后两段方向都一样、差别都够大的才留下；
+# 「跌停多」「最高板断」这类常听说的，单看分不出好坏，或者和留下的重复，没放进来
+SIGN = (('ice', 1), ('few', 1), ('drop', 1), ('panic', 1), ('start', 1), ('jlow', 1), ('split', -1), ('peak', -1), ('jhigh', -1), ('many', -1), ('dear', -1))
+GRADE = ('好做', '一般', '谨慎', '风险大')
+
+
+def _low(k, X, f):
+    """第 k 天的 f 比之前 250 天里百分之几的日子高"""
+    v, W = f(X[k]), [w for w in map(f, X[max(0, k - 250):k]) if w is not None]
+    return sum(w < v for w in W) / len(W) if v is not None and len(W) >= 60 else .5
+
+
+def signs(k, X=None, H=None):
+    """第 k 天收盘后成立的情况 → [名字]"""
+    X = X or market()[1]
+    if k < 7 or not cycle(k, X, H) or not cycle(k - 1, X, H):
+        return []
+    c, z, m, w = cycle(k, X, H)[0], cycle(k - 1, X, H)[0], X[k], X[k - 1]
+    up, jin, gap = (_low(k, X, lambda t, n=n: t[n]) for n in ('up', 'jin', 'gap'))
+    T = dict(ice=c == '冰点', few=up < .15, drop=m['up'] <= .7 * w['up'], panic=m['down'] >= .5 * m['up'], start=c == '启动' and z != '启动', jlow=jin < .15,
+             split=c == '分歧', peak=c == '高潮', jhigh=jin >= .85, many=.65 <= up < .85, dear=gap >= .85)
+    return [n for n, _ in SIGN if T[n]]
+
+
+def grade(L):
+    """有利的减去不利的：多 2 个以上好做，差不多一般，不利的多就谨慎。"""
+    s = sum(dict(SIGN)[n] for n in L)
+    return 3 if s <= -3 else 2 if s < 0 or {'split', 'peak'} & set(L) else 0 if s >= 2 else 1
+
+
+def _signs(days, X, H):
+    """每种情况、每一档的第二天实际怎样 → {名字或第几档: [天数, 涨停股开盘买到收盘平均, 赚钱的天数占比, 亏 2% 以上的占比, 赚 2% 以上的占比]}"""
+    P = {}
+    for k, q in days:
+        L = signs(k, X, H)
+        for n in L + [str(grade(L)), 'all']:
+            P.setdefault(n, []).append(q)
+    return {n: [len(L), round(sum(L) / len(L), 4), *(round(sum(f(x) for x in L) / len(L), 3) for f in (lambda x: x > 0, lambda x: x < -.02, lambda x: x > .02))] for n, L in P.items()}
+
+
+WAY = ('首板', '一进二', '连板接力', '断板反包')
+
+
+def _touch(brk, L, N):
+    """四种打法某一天的结果：碰到涨停价就买（一字的买不进，不算），第二天开盘卖；没封住的也算在内。
+    brk 前一天断板的（断之前至少 2 板），L 买入那天，N 卖出那天 → [[平均, 只数, 封住几只]]，没有的是 None"""
+    nx, Q = {r[0]: r[6] for r in N}, [[], [], [], []]
+    for r in L:
+        if r[3] and not r[4] and r[0] in nx:
+            Q[3 if r[0] in brk else min(r[2], 2)].append(((1 + r[5]) * (1 + nx[r[0]]) / (1 + r[5] - r[14]) - 1, r[1] > 0))      # 当天最高价就是涨停价
+    return [[sum(x[0] for x in q) / len(q), len(q), sum(x[1] for x in q)] if q else None for q in Q]
+
+
+def _ways(W, ds, X, H):
+    """每一档盘面下四种打法怎样 → {第几档: [[天数, 只数, 每天平均的平均, 赚钱天数占比, 封住率, 和这种打法平常比：1 好 / 0 差不多 / -1 差 / None 天数太少]]}
+    好和差要 2022 年以前、2023 年以后两段都成立，差得都超过 0.3 个点才算。"""
+    P = {}
+    for k, q in W:
+        if cycle(k, X, H):
+            P.setdefault('all', []).append((k, q))
+            P.setdefault(str(grade(signs(k, X, H))), []).append((k, q))
+    cut = lambda g, j, a, b: [q[j] for k, q in P.get(g, []) if q[j] and a <= ds[k] < b]
+    av = lambda L: sum(x[0] for x in L) / len(L)
+    out = {}
+    for g in P:
+        out[g] = []
+        for j in range(4):
+            L, t = cut(g, j, 0, 99999999), None
+            S = [(cut(g, j, *p), cut('all', j, *p)) for p in ((0, 20230101), (20230101, 99999999))]
+            if all(len(a) >= 30 for a, _ in S):
+                v = [av(a) - av(b) for a, b in S]
+                t = 1 if min(v) >= .003 else -1 if max(v) <= -.003 else 0
+            n = sum(x[1] for x in L)
+            out[g].append([len(L), n, round(av(L), 4), round(sum(x[0] > 0 for x in L) / len(L), 3), round(sum(x[2] for x in L) / n, 3), t] if L else None)
+    return out
+
+
+def tips(k):
+    """第 k 天收盘后，对第二天的提示：{g 第几档, f 这一档的历史, L [[有利 1/不利 -1, 说明, 历史]], all 所有日子, high 高开 6% 以上追进去的历史, cap 仓位上限}。只用到当天为止。"""
+    X, F = market()[1], _facts()
+    S, m, w, L, c = F[5], X[k], X[k - 1], signs(k), cycle(k)
+    if not c:
+        return None
+    pc = lambda v: '没有' if v is None else '%.0f%%' % (v * 100)
+    say = dict(ice='情绪在冰点，没什么人接力', few='涨停只有 %d 只，近一年里算很少的' % m['up'], drop='涨停从 %d 只减到 %d 只，一天少了三成以上' % (w['up'], m['up']),
+               panic='跌停 %d 只，到了涨停数的一半，恐慌放出来了' % m['down'], start='情绪刚从低处转成启动', jlow='晋级率只有 %s，近一年里算很低的' % pc(m['jin']),
+               split='情绪在分歧，热度掉头往下', peak='情绪在高潮，已经很热', jhigh='晋级率 %s，近一年里算很高的，接力的人太挤' % pc(m['jin']), many='涨停 %d 只，近一年里偏多' % m['up'],
+               dear='昨天涨停的今天平均高开 %.1f%%，近一年里算很高的，开盘就很贵' % (m['gap'] * 100))
+    g = grade(L)
+    return dict(g=g, say=GRADE[g], c=c[0], f=S.get(str(g)), L=[[dict(SIGN)[n], say[n], S.get(n)] for n in L], all=S['all'], high=F[3].get((1, 4)), ways=_way(k, g, F[6]), cap=CAP[c[0]])
+
+
+def _way(k, g, W):
+    """[[打法, 当天够条件的只数（首板要第二天才知道，是 None）, 这一档的历史, 平常的历史]]"""
+    L = day(market()[0][k])['L']
+    n = [None, sum(r['n'] == 1 for r in L), sum(r['n'] > 1 for r in L), sum(r['p'] >= 2 and not r['n'] for r in L)]
+    return [[WAY[j], n[j], W[str(g)][j], W['all'][j]] for j in range(4)] if str(g) in W else []
 
 
 def facts():
