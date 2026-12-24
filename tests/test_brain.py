@@ -31,11 +31,24 @@ class T(unittest.TestCase):
 
     def test_bot(self):
         a = rows(400); g = brain.guess(a, 250, 399, 20200101)
-        for _, _, z in pk.LEVELS.values():
+        for _, _, z, _ in pk.LEVELS.values():
             for t in pk.TEMPER:
                 self.assertEqual(len(pk._bot(a, 250, 399, 0, None if z is None else pk._wish(g, z, t))), 150)
         up = [(True, False)] * 150
         self.assertAlmostEqual(pk._bot(a, 250, 399, 0, up)[-1], a[399]['p'][3] / a[250]['p'][3] - 1, delta=.002)
+
+    def test_peek(self):
+        """只有宗师、股神偷看，偷看越多赚得越多；不偷看的天和大师一样。"""
+        self.assertEqual([k for k, v in pk.LEVELS.items() if v[3]], ['gm', 'god'])
+        a = rows(400); w = pk._wish(brain.guess(a, 250, 399, 20200101), 0, pk.TEMPER[0])
+        self.assertEqual(pk._peek(w, a, 250, 0), w)
+        pk.R.seed(5); n = sum(x != y for x, y in zip(pk._peek(w, a, 250, .15), w)); self.assertTrue(3 < n < 40, n)
+        for k, (b, s) in enumerate(pk._peek(w, a, 250, 1)[:-1]):
+            r = a[251 + k]['p'][3] / a[250 + k]['p'][3] - 1
+            if abs(r) > .001:
+                self.assertEqual((b, s), (r > 0, r < 0))
+        f = lambda p: sum(pk._bot(a, 250, 399, 0, pk._peek(w, a, 250, p))[-1] for _ in range(30)) / 30
+        self.assertTrue(f(0) < f(.15) < f(1)); pk.R.seed()
 
     def test_auday(self):
         """竞价题只按昨天、开盘和收盘归类。"""

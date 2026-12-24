@@ -10,7 +10,8 @@ TIERS = [(-1e9, '绿林勇士·末', 1.5), (-500, '绿林勇士', 1.2), (-100, '
 BASES = [1000, 5000, 10000, 50000, 100000]
 SECS, OPS, EXTRA = 180, 150, 50
 ROOMS = {}
-LEVELS = {'easy': ('普通', 1.0, None), 'hard': ('高手', 1.2, .012), 'top': ('大师', 1.5, 0.0)}      # 名称, 赢了的积分倍数, 判断里掺多少杂音
+LEVELS = {'easy': ('普通', 1.0, None, 0), 'hard': ('高手', 1.2, .012, 0), 'top': ('大师', 1.5, 0.0, 0),
+          'gm': ('宗师', 2.0, 0.0, .1), 'god': ('股神', 3.0, 0.0, .25)}      # 名称, 赢了的积分倍数, 判断里掺多少杂音, 多少天能偷看到第二天（页面上写明了）
 # 大师之间也各有脾气：(一天看几分, 五天看几分, 估计涨多少才买, 估计跌多少才卖)
 TEMPER = [(1, 1, .002, -.0015), (0, 1, .002, -.002), (2, 1, .002, -.002), (1, 1, .006, -.001), (1, 1, .001, -.006)]
 
@@ -51,7 +52,7 @@ def info():
 
 
 def _bot(rows, s, end, style, wish=None):
-    """电脑只看已经走出来的K线做决定，和真人一样。wish 是高手每根的 (想买, 想卖)。返回每根后的收益率。"""
+    """电脑只看已经走出来的K线做决定，和真人一样（宗师、股神除外，见 _peek）。wish 是高手每根的 (想买, 想卖)。返回每根后的收益率。"""
     b = Book(10000, dict(frac=True, ban=True, t1=True))
     c = [r['p'][3] for r in rows]
     n1, n2 = R.choice([(5, 20), (5, 10), (10, 30), (3, 12)])
@@ -93,6 +94,17 @@ def _wish(g, noise, t):
     return [(y > a, y < z) for y in e]
 
 
+def _peek(w, rows, s, p):
+    """宗师、股神：随机有 p 这么多天知道第二天收盘涨还是跌，照着做；其余的天和大师一样。"""
+    out = list(w)
+    for k in range(min(len(w), len(rows) - 1 - s)):
+        if p and R.random() < p:
+            r = rows[s + k + 1]['p'][3] / rows[s + k]['p'][3] - 1
+            if abs(r) > .001:
+                out[k] = (r > 0, r < 0)
+    return out
+
+
 def new(typ, players=2, base=1000, parts=1, level='top'):
     level = level if level in LEVELS else 'top'
     players = max(2, min(5, int(players)))
@@ -112,7 +124,7 @@ def new(typ, players=2, base=1000, parts=1, level='top'):
     g = brain.guess(r.rows, r.s, z, r.dates[r.s]) if level != 'easy' else None
     ts = R.sample(TEMPER, len(TEMPER))
     for k, nm in enumerate(R.sample(NAMES, players - 1)):
-        cv = _bot(r.rows, r.s, z, R.randrange(4), g and _wish(g, LEVELS[level][2], ts[k]))
+        cv = _bot(r.rows, r.s, z, R.randrange(4), g and _peek(_wish(g, LEVELS[level][2], ts[k]), r.rows, r.s, LEVELS[level][3]))
         bots.append(dict(name=nm, curve=cv, speed=R.uniform(.75, 1.25), frozen=0.0, at=0))
     p = dict(id=uuid.uuid4().hex[:10], typ=typ, level=level, round=r, bots=bots, t0=time.time(), secs=SECS, base=int(base), parts=parts, stake=stake, used=dict(time=0, line=0, freeze=0), done=None, msg='', lastbot=time.time())
     for k in [k for k, v in ROOMS.items() if time.time() - v['t0'] > 7200]:
