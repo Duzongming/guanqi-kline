@@ -1,6 +1,6 @@
 """最强风口：把一天的涨停股按题材分组，给出几天几板、几点封上。
 题材名单是本机通达信现在的，不是当年的，看早年的只能参考；那天还没有的题材不用。"""
-import re, threading, time
+import json, os, re, threading, time, zlib
 from . import data as D, tide
 
 _gn, _ic, _sl = [None, None], [None], {}
@@ -157,14 +157,88 @@ def leaders(k, G=None):
     return sorted(out.values(), key=lambda o: o[4])
 
 
+_sh, _job, _jl, _src = {}, {}, threading.Lock(), [0]       # 算好的盯盘表 {日期: 存着的}，正在算的 {日期: 进度}
+
+
+def _sig():
+    """算法和档案都没变，存着的才能接着用。"""
+    if not _src[0]:
+        h = os.path.dirname(os.path.abspath(__file__))
+        for f in ('hope.py', 'hope.json', 'gene.py', 'wind.py', 'tide.py'):
+            try:
+                with open(os.path.join(h, f), 'rb') as q:
+                    _src[0] = zlib.crc32(q.read(), _src[0])
+            except OSError:
+                pass
+    return [_src[0], tide.meta('t')]
+
+
+def _kept(d):
+    """存着的盯盘表；没有或者过期了是 None。"""
+    v = _sh.get(d)
+    if not v:
+        v = D.cget('sheet_%d' % d)
+        if v:
+            _sh[d] = v
+    return v if v and v['s'] == _sig() else None
+
+
+def _calc(k, d, j, old):
+    """盯哪几只先出来，再一只只算股性和预期；j 里随时能看到算到哪了。"""
+    from . import gene, hope
+    try:
+        U, C = D.universe(), inds()[1]
+        nm = lambda c: c[2:] if c[:2] == 'g:' else C.get(c, '')
+        c, lh = tide.cycle(k), hope.lhb_ok(d)
+        z = dict(d0=d, cyc=c and dict(c=c[0], f=tide.facts().get(c[0])), tip=tide.tips(k), mass=tide.mass(k))
+        T = leaders(k)
+        L = [dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), p=GP[p], calc=1) for r, a, y, c, p in T]
+        j.update(z=z, L=L)
+        S = seals([x[0]['i'] for x in T if x[0]['n']], d)      # 一起取，比一只只快
+        for q, (r, *_) in enumerate(T):
+            if not j['hot']:
+                time.sleep(.05)                          # 没人等着看，慢慢算，不抢正在用的页面
+            x = dict(L[q], g=gene.brief(r['i'], d), e=hope.expect(r, k))
+            x.pop('calc')
+            L[q] = x
+        v = dict(s=_sig(), t=time.time(), lhb=lh, seal=all(S.get(x[0]['i']) or x[0]['yz'] for x in T if x[0]['n']), n=(old or {}).get('n', 0) + 1, z=dict(z, L=L))
+        v = json.loads(json.dumps(v))
+        while len(_sh) > 30:
+            _sh.pop(next(iter(_sh)), None)
+        _sh[d] = v
+        D.cput('sheet_%d' % d, v)
+    except Exception as x:
+        j['err'] = x
+    finally:
+        with _jl:
+            _job.pop(d, None)
+        j['ev'].set()
+
+
+def start(k, hot=True):
+    """→ (存着的盯盘表, 正在算的进度)，两样只有一样。存着的缺龙虎榜或分时，先用着，后台补算。"""
+    from . import hope
+    d = tide.market()[0][k]
+    with _jl:
+        v, j = _kept(d), _job.get(d)
+        redo = v and not j and time.time() - v['t'] > 600 and (not v['lhb'] and hope.lhb_ok(d) or not v['seal'] and v['n'] < 4)
+        if not v and not j or redo:
+            j = _job[d] = dict(ev=threading.Event(), z=None, L=[], err=None, hot=hot)
+            threading.Thread(target=_calc, args=(k, d, j, v), daemon=True).start()
+        if j and hot:
+            j['hot'] = True
+        return (v['z'], None) if v else (None, j)
+
+
 def sheet(k):
     """真实的盯盘表，存进交易计划用。"""
-    from . import gene, hope
-    ds, U = tide.market()[0], D.universe()
-    nm = lambda c: c[2:] if c[:2] == 'g:' else inds()[1].get(c, '')
-    c, L = tide.cycle(k), leaders(k)
-    seals([x[0]['i'] for x in L if x[0]['n']], ds[k])          # 一起取，比一只只快
-    return dict(d0=ds[k], cyc=c and dict(c=c[0], f=tide.facts().get(c[0])), tip=tide.tips(k), mass=tide.mass(k), L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), b=r['n'], g=gene.brief(r['i'], ds[k]), role=a, why=[w.replace('#', '「%s」' % nm(c[0])) for w in y], line=nm(c[0]), e=hope.expect(r, k), p=GP[p]) for r, a, y, c, p in L])
+    z, j = start(k)
+    if z:
+        return z
+    j['ev'].wait()
+    if j['err']:
+        raise j['err']
+    return _sh[tide.market()[0][k]]['z']
 
 
 def mine(p, plans):
@@ -260,7 +334,16 @@ def morning(d, plans=()):
     w = lambda p: int(str(p.get('when') or '')[:10].replace('-', '') or 0)
     P = [p for p in plans if ds[k] < w(p) <= t]
     old = next((p for p in P if p.get('sheet') and p['sheet'].get('d0') == ds[k]), None)
-    z = old['sheet'] if old else sheet(k)
+    z, j = (old['sheet'], None) if old else start(k)
+    if j:                                                # 还没算好：先把盯哪几只给出去，算好一只补一只
+        j['ev'].wait(1 if j['L'] else 2.5)
+        if j['err']:
+            raise j['err']
+        z = (_kept(ds[k]) or {}).get('z')
+        if not z:
+            Lp = list(j['L'])
+            z = dict(j['z'] or dict(d0=ds[k]), L=Lp)
+            o['part'] = [sum('calc' not in x for x in Lp), len(Lp)]
     L = {x['i']: dict(x) for x in z['L']}
     for s in sorted({str(p['when']) for p in P if p.get('sp')}):
         for m in mine(dict(when=s), plans):

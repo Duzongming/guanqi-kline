@@ -228,6 +228,46 @@ class Tide(unittest.TestCase):
             self.assertIsNone(tide.entry('sz000001', 20260112, 9))      # 8、9 日的档案还没有
             self.assertIsNone(tide.entry('sz000001', 20260105, 9))
 
+    def test_sheet_kept(self):
+        """盯盘表算一次存着；没算好先给名单；档案变了、龙虎榜出来了才重算。"""
+        import threading, time
+        from gq import gene, hope, wind
+        go, n, box, lhb, t = threading.Event(), [0], {}, [False], [1]
+        rows = [dict(i='sz00000%d' % i, n=1, yz=0) for i in range(3)]
+        def ex(r, k):
+            go.wait(5)
+            n[0] += 1
+            return dict(lo=.01, hi=.02)
+        P = lambda o, k, f: mock.patch.object(o, k, f)
+        with P(tide, 'market', lambda: ([20260105], [0])), P(tide, 'cycle', lambda k: None), P(tide, 'tips', lambda k: None), P(tide, 'mass', lambda k: None), P(tide, 'meta', lambda k: t[0]), P(wind, 'inds', lambda: ({}, {})), P(wind.D, 'universe', lambda: {}), \
+                P(wind, 'leaders', lambda k: [(r, ['领头'], ['#热'], [''], 0) for r in rows]), P(wind, 'seals', lambda i, d: {x: [1, 0, 1] for x in i}), P(gene, 'brief', lambda i, d: None), P(hope, 'expect', ex), P(hope, 'lhb_ok', lambda d: lhb[0]), \
+                P(wind.D, 'cget', lambda k: box.get(k)), P(wind.D, 'cput', box.__setitem__), P(wind, '_sh', {}), P(wind, '_job', {}):
+            z, j = wind.start(0)
+            self.assertIsNone(z)
+            for _ in range(100):
+                if j['L']:
+                    break
+                time.sleep(.01)
+            self.assertTrue(len(j['L']) == 3 and all(x.get('calc') and 'e' not in x for x in j['L']))
+            self.assertIs(wind.start(0)[1], j)           # 正在算的不会再开一份
+            go.set()
+            self.assertTrue(all(x['e']['lo'] == .01 and 'calc' not in x for x in wind.sheet(0)['L']))
+            self.assertEqual(n[0], 3)
+            wind._sh.clear()                             # 相当于重启：从存着的读，不重算
+            wind.sheet(0)
+            self.assertEqual(n[0], 3)
+            box['sheet_20260105']['t'] -= 9999
+            lhb[0] = True                                # 龙虎榜出来了：先用旧的，后台重算
+            self.assertTrue(wind.start(0)[0])
+            for _ in range(200):
+                if n[0] == 6 and not wind._job:
+                    break
+                time.sleep(.01)
+            self.assertEqual((n[0], wind._sh[20260105]['lhb']), (6, True))
+            t[0] = 2                                     # 档案重建过，存着的作废
+            wind.sheet(0)
+            self.assertEqual(n[0], 9)
+
     def test_topped(self):
         r = lambda i, n, p, gap=0: [i, n, p, 1, 0, .1, gap]
         self.assertEqual([tide.topped(L) for L in ([], [r('a', 0, 5), r('b', 4, 3)], [r('a', 0, 5), r('b', 6, 5)], [r('a', 1, 0)])], [(0, False), (5, True), (5, False), (0, False)])

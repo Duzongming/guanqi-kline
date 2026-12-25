@@ -332,15 +332,19 @@ _warm = [None]
 
 
 def warm():
-    """有了新的一天，先把「最强风口」算一遍，打开时不用等。手机上不提前算，省电。"""
+    """有了新的一天，先把「最强风口」算一遍，打开时不用等。手机上只算盯盘表，一天一次，算过的存着。"""
     from . import hope, tide, wind
-    k = tide.meta('last'), (dates() or [0])[0]
-    if D.SMALL or tide.st['run'] or k == _warm[0] or tide.meta('ver') != tide.VER:
+    k = tide.meta('last'), (dates() or [0])[0], hope.lhb_ok(tide.meta('last'))    # 龙虎榜晚上才出，出来了再算一遍
+    if tide.st['run'] or k == _warm[0] or tide.meta('ver') != tide.VER:
         return
     _warm[0] = k
 
     def run():
         try:
+            if D.SMALL:
+                time.sleep(5)                            # 刚进界面，先让页面画完
+                wind.start(len(tide.market()[0]) - 1, False)
+                return
             wind.page()
             hope.many([r['i'] for r in tide.day(k[0])['L'] if r['n']], k[0])
         except Exception as e:
