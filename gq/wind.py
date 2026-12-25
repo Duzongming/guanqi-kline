@@ -64,6 +64,41 @@ def group(L, d):
     return out + ([('', '其他', sorted(rest, key=up))] if rest else [])
 
 
+# 弱、中、强：2018～2026 年 16427 个「题材或行业 × 天」，按涨停只数加权。[多少个, 涨停股第二天平均开盘, 第二天又涨停占比, 开盘买到收盘平均]
+# 2018～2021 和 2022 年以后分开看，又涨停占比都是 弱 < 中 < 强（17、22、28% 和 17、21、26%）；开盘买到收盘却是越强越亏，所以强不等于能追
+RATE = [[4864, .019, .167, -.0014], [7751, .0242, .212, -.0032], [3812, .03, .268, -.0062]]
+
+
+def rate(v, e):
+    """这条线强不强 → {s: 分, q: 0 弱 1 中 2 强, why: [加分的], bad: [不足的]}。v：涨停的行，领头的在最前；e：extra 的结果。只看当天和以前。"""
+    top, up, n, s, why, bad = v[0]['n'], sum(r['n'] > 1 for r in v), len(v), 0, [], []
+
+    def add(p, t):
+        nonlocal s
+        s += p
+        (why if p > 0 else bad).append(t)
+    if top > 1:
+        add(2 if top >= 4 else 1, '最高 %d 板' % top)
+    else:
+        bad.append('全是首板')
+    if up > 1:
+        add(2 if up >= 3 else 1, '连板 %d 只' % up)
+    if n >= 6:
+        add(2 if n >= 10 else 1, '涨停 %d 只' % n)
+    if e['hot'] >= 3:
+        add(1, '热了 10 天以上' if e['hot'] > 9 else '热了 %d 天' % e['hot'])
+    if e['pn'] >= 2 and e['ret'] >= .04:
+        add(1, '昨天涨停的今天平均 %+.1f%%' % (e['ret'] * 100))
+    elif e['pn'] >= 2 and e['ret'] < .01:
+        add(-1, '昨天涨停的今天平均 %+.1f%%' % (e['ret'] * 100))
+    return dict(s=s, q=2 if s >= 4 else 1 if s >= 1 else 0, why=why, bad=bad)
+
+
+def line(key, v, k):
+    e = extra(key, k)
+    return dict(e, rk=rate(v, e))
+
+
 def extra(key, k):
     """这条线：最近 5 天每天涨停几只、连着几天有 3 只以上、今天炸了几只、昨天涨停的今天平均涨跌。"""
     ds, r = tide.market()[0], {}
@@ -430,8 +465,8 @@ def page(d=None):
     import bisect
     k = max(0, min(len(ds) - 1, bisect.bisect_right(ds, int(d)) - 1)) if d else len(ds) - 1
     y, U, (ind, nm) = tide.day(ds[k]), D.universe(), inds()
-    G = [dict(n=n, L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), **{a: r[a] for a in ('dy', 'bn', 'yz', 'chg', 't', 'amt', 'g10')}, b=r['n'], cap=tide.cap(r), lk=tide.like(r['n'], r['t'], r['yz'])) for r in v], **(extra(c, k) if c else {})) for c, n, v in group(y['L'], ds[k])]
+    G = [dict(n=n, L=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), **{a: r[a] for a in ('dy', 'bn', 'yz', 'chg', 't', 'amt', 'g10')}, b=r['n'], cap=tide.cap(r), lk=tide.like(r['n'], r['t'], r['yz'])) for r in v], **(line(c, v, k) if c else {})) for c, n, v in group(y['L'], ds[k])]
     nmof = lambda i: U.get(i, {}).get('name', i)
     c, sh, nx = tide.cycle(k), sheet(k), after(ds[k])
-    return dict(o, chk=judge(sh, sh['L'], nx) if nx else None, d=ds[k], prev=ds[k - 1] if k else 0, next=ds[k + 1] if k + 1 < len(ds) else 0, last=ds[-1], first=ds[0], mood=tide.mood(k), sheet=sh, gates=tide.gates(), ix=tide.index(ds[k]), trend=tide.trend(k), kings=[dict(i=r['i'], n=nmof(r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], days=ds[max(0, k - 55):k + 1], g=G,
+    return dict(o, chk=judge(sh, sh['L'], nx) if nx else None, RT=RATE, d=ds[k], prev=ds[k - 1] if k else 0, next=ds[k + 1] if k + 1 < len(ds) else 0, last=ds[-1], first=ds[0], mood=tide.mood(k), sheet=sh, gates=tide.gates(), ix=tide.index(ds[k]), trend=tide.trend(k), kings=[dict(i=r['i'], n=nmof(r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], days=ds[max(0, k - 55):k + 1], g=G,
                 dd=[dict(i=r['i'], n=U.get(r['i'], {}).get('name', r['i']), ind=nm.get(ind.get(r['i']), ''), chg=r['chg'], dd=r['dd']) for r in sorted(y['L'], key=lambda r: r['dd']) if r['dd'] <= tide.DD][:50], cyc=c and dict(c=c[0], why=tide.why(k), h=c[2], f=tide.facts().get(c[0])))

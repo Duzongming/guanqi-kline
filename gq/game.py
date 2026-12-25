@@ -1,5 +1,5 @@
 """短线实战：从历史里抽一段，连着过 20 个交易日。每天收盘定周期、仓位、主线、选股和计划，第二天看竞价执行，尾盘处理持仓。
-训练中股票、板块都用代号，不给日期；结算才揭晓。买卖按日线算：集合竞价按开盘价，打板按涨停价，尾盘按收盘价。"""
+股票、题材、日期都是真的（名字是现在的叫法）；按规则算的周期等你判完才给。买卖按日线算：集合竞价按开盘价，打板按涨停价，尾盘按收盘价。"""
 import bisect, json, random, statistics as S, threading, time
 from . import data as D, db, gene, hope, tide, wind
 from .engine import Reject
@@ -125,7 +125,22 @@ def load(gid):
     r = db.one("select * from items where id=? and kind='game'", gid)
     if not r:
         raise Reject('这一局不存在')
-    return json.loads(r['data'])
+    g = json.loads(r['data'])
+    if not g['done'] and not g.get('real'):
+        named(g)
+    return g
+
+
+def named(g):
+    """以前开的局用的是代号：换成真名，已经记下的话也换。"""
+    old, ol = g['lab'], g['il']
+    g.update(lab={}, il={}, real=1)
+    M = {n: lab(g, i) for i, n in old.items()}
+    for c in ol:
+        glab(g, c)
+    for c in g['ck']:
+        c[1] = M.get(c[1], c[1])
+    g['msg'] = [' '.join(M.get(w, w) for w in m.split(' ')) for m in g['msg']]
 
 
 def save(gid, g):
@@ -143,21 +158,32 @@ def new():
     U = [bisect.bisect_left(ds, d) for d in used]
     L = [k for k in range(a, z) if all(abs(k - u) > N for u in U)] or list(range(a, z))
     k = random.choice(L)
-    g = dict(ds=ds[k:k + N + 1], t=0, stage='plan', b=Book().dump(), P=[], pos=[0], ck=[], lab={}, il={}, done=False, t0=time.time(), msg=[])
+    g = dict(ds=ds[k:k + N + 1], t=0, stage='plan', b=Book().dump(), P=[], pos=[0], ck=[], lab={}, il={}, real=1, done=False, t0=time.time(), msg=[])
     return dict(id=db.run('insert into items(kind,t,data) values(?,?,?)', 'game', time.time(), db.J(g)))
 
 
 def lab(g, i):
-    return g['lab'].setdefault(i, '%s%02d' % (chr(65 + len(g['lab']) // 99 % 26), len(g['lab']) % 99 + 1))
+    """股票的名字，页面和后台都靠它认，不能重。"""
+    L = g['lab']
+    if i not in L:
+        n = D.universe().get(i, {}).get('name') or i[2:]
+        L[i] = n + i[2:] if n in L.values() else n
+    return L[i]
 
 
 def ilab(g, c):
-    return g['il'].setdefault(c, '板块%d' % (1 + sum(x[:2] != 'g:' for x in g['il']))) if c else ''
+    """行业、题材（'g:题材名'）的名字；行业和题材重名的，后来的加个括号。"""
+    if not c:
+        return ''
+    L = g['il']
+    if c not in L:
+        n = real(c) or c
+        L[c] = n + ('（题材）' if c[:2] == 'g:' else '（行业）') if n in L.values() or n == '其他' else n
+    return L[c]
 
 
 def glab(g, k):
-    """风口的代号：题材用「题材N」，同一个题材每天都是同一个号。"""
-    return '其他' if not k else ilab(g, k) if k[:2] != 'g:' else g['il'].setdefault(k, '题材%d' % (1 + sum(x[:2] == 'g:' for x in g['il'])))
+    return ilab(g, k) or '其他'
 
 
 def real(k):
@@ -186,12 +212,12 @@ def board(g, t):
     H = sorted((c for c, h in y['h'].items() if h[0]), key=lambda c: (-y['h'][c][0], -y['h'][c][1], -y['h'][c][2]))[:12]
     rows = [dict(n=lab(g, r['i']), ind=ilab(g, ind.get(r['i'])), b=r['n'], p=r['p'], yz=r['yz'], hit=r['hit'], chg=r['chg'], t=r['t'], amt=r['amt'], g10=r['g10'], low=r['low'], dy=r['dy'], bn=r['bn'], cap=tide.cap(r), lk=tide.like(r['n'], r['t'], r['yz']) if r['n'] else None,
                  lead=bool(r['n'] and r['n'] == top.get(ind.get(r['i'])) and (y['h'].get(ind.get(r['i'])) or [0])[0] >= 3)) for r in L]
-    G = [dict(n=glab(g, c), k=len(v), top=v[0]['n'], L=[lab(g, r['i']) for r in v], **(wind.extra(c, k) if c else {})) for c, _, v in wind.group(y['L'], d)]
+    G = [dict(n=glab(g, c), k=len(v), top=v[0]['n'], L=[lab(g, r['i']) for r in v], **(wind.line(c, v, k) if c else {})) for c, _, v in wind.group(y['L'], d)]
     ix = tide.index(d)
     tr = [dict({a: v for a, v in x.items() if a != 'd'}, c=x['c'] if j else None) for j, x in enumerate(tide.trend(k))]
     av = lambda q: round(S.mean(r['chg'] for r in q), 4) if q else None
     f = [r for r in L if r['n'] == 1]
-    return dict(mood=tide.mood(k), sheet=eye(g, k), gates=tide.gates(), ix=ix and {a: ix[a] for a in ('c', 'v', 'v5')}, trend=tr, kings=[dict(n=lab(g, r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], dd=[dict(n=lab(g, r['i']), ind=ilab(g, ind.get(r['i'])), chg=r['chg'], dd=r['dd']) for r in back[:30]], rows=rows, inds=[dict(n=ilab(g, c), up=y['h'][c][0], top=y['h'][c][1], chg=y['h'][c][2], n5=[(h.get(c) or [0])[0] for h in J]) for c in H], gn=G,
+    return dict(days=ds[max(0, k - 150):k + 1], RT=wind.RATE, mood=tide.mood(k), sheet=eye(g, k), gates=tide.gates(), ix=ix and {a: ix[a] for a in ('c', 'v', 'v5')}, trend=tr, kings=[dict(n=lab(g, r['i']), p=r['p'], b=r['n'], chg=r['chg'], hit=r['hit']) for r in tide.kings(k)], dd=[dict(n=lab(g, r['i']), ind=ilab(g, ind.get(r['i'])), chg=r['chg'], dd=r['dd']) for r in back[:30]], rows=rows, inds=[dict(n=ilab(g, c), up=y['h'][c][0], top=y['h'][c][1], chg=y['h'][c][2], n5=[(h.get(c) or [0])[0] for h in J]) for c in H], gn=G,
                 hl=dict(hi=av([r for r in L if r['p'] >= 2]), hn=sum(r['p'] >= 2 for r in L), first=len(f), low=sum(r['low'] < .3 for r in f)))
 
 
@@ -228,7 +254,7 @@ def mates(g, t, x):
 
 
 def eye(g, k):
-    """明早 9:25 盯谁（代号）。"""
+    """明早 9:25 盯谁。"""
     L = wind.leaders(k)
     wind.seals([x[0]['i'] for x in L if x[0]['n']], tide.market()[0][k])
     return dict(mass=tide.mass(k), L=[dict(n=lab(g, r['i']), b=r['n'], role=a, why=[w.replace('#', '「%s」' % glab(g, c[0])) for w in y], line=glab(g, c[0]) if c[0] else '', g=gene.brief(r['i'], tide.market()[0][k]), e=hope.expect(r, k, True), p=wind.GP[p]) for r, a, y, c, p in L])
@@ -263,7 +289,7 @@ def show(gid, g=None):
     if g['done']:
         return dict(id=gid, done=True, **g['r'])
     n, b, t = len(g['lab']), Book(g['b']), g['t']
-    o = dict(id=gid, done=False, t=t, n=N, stage=g['stage'], eq=b.eq, cash=b.cash / b.total(), pos=g['pos'], H=hold(g, b, g['stage']), msg=g['msg'], cap=CAP)
+    o = dict(id=gid, done=False, t=t, d=g['ds'][t], n=N, stage=g['stage'], eq=b.eq, cash=b.cash / b.total(), pos=g['pos'], H=hold(g, b, g['stage']), msg=g['msg'], cap=CAP)
     if g['stage'] == 'plan':
         o['mk'] = board(g, t)
         o['back'] = back(g, t - 1) if t else None
@@ -566,7 +592,7 @@ def finish(g):
     for x in b.T:
         gain = x['got'] / x['cost'] - 1
         w = blame(g, x) if gain < 0 else None
-        TT.append(dict(seen(g, x), i=x['i'], name=U[x['i']]['name'], code=lab(g, x['i']), ind=nm.get(x['ind'], ''), t0=x['t0'], t1=x['t1'], d0=g['ds'][x['t0']], d1=g['ds'][x['t1']], gain=round(gain, 4), pnl=round(x['got'] - x['cost'], 5), way=x['way'], why=x['why'], blame=w))
+        TT.append(dict(seen(g, x), i=x['i'], name=U[x['i']]['name'], code=x['i'][2:], ind=nm.get(x['ind'], ''), t0=x['t0'], t1=x['t1'], d0=g['ds'][x['t0']], d1=g['ds'][x['t1']], gain=round(gain, 4), pnl=round(x['got'] - x['cost'], 5), way=x['way'], why=x['why'], blame=w))
     miss = []
     for t in range(1, T + 1):
         for x, (i, act, why) in zip(g['P'][t - 1]['K'], g['P'][t - 1]['acts']):
@@ -597,7 +623,11 @@ def spot(gid, n):
 def chart(gid, n):
     from . import quiz
     g, i, d, x = spot(gid, n)
-    return dict(bars=quiz.bars(i, max(0, x - 119), x, s=D.series(i)), g=gene.blind(i, d), e=hope.many([i], d, True)[i])
+    s, a = D.series(i), max(0, x - 119)
+    B = quiz.bars(i, a, x, s=s)
+    for y, b in enumerate(B):
+        b[18] = s.bars[a + y].date
+    return dict(bars=B, d=d, g=gene.gene(i, d), e=hope.many([i], d, True)[i])
 
 
 def lhbs(gid, n):
@@ -632,7 +662,7 @@ def seals(gid, L):
     d = g['ds'][g['t']]
     s, n = wind.seals(list(I), d), wind.nets(list(I), d)
     e = hope.many(I, d, True)
-    return {x: dict(s=s[i], n=n[i] if i in n else 0, g=gene.blind(i, d), e=e[i]) for i, x in I.items()}
+    return {x: dict(s=s[i], n=n[i] if i in n else 0, g=gene.gene(i, d), e=e[i]) for i, x in I.items()}
 
 
 def now():
@@ -659,4 +689,4 @@ def lists():
             q[0] += v[0]
             q[1] += v[1]
     return dict(ok=ok, run=tide.st['run'], p=tide.st['p'], err=tide.st['err'], ab=ab, wrong=W, games=len(D1),
-                rows=[dict(id=i, t=t, done=g['done'], k=g['t'], n=N, gain=g['r']['gain'] if g['done'] else Book(g['b']).total() - 1, d0=g['r']['d0'] if g['done'] else 0, score=g['r']['score'] if g['done'] else None) for i, t, g in R[:50]])
+                rows=[dict(id=i, t=t, done=g['done'], k=g['t'], n=N, gain=g['r']['gain'] if g['done'] else Book(g['b']).total() - 1, d0=g['ds'][0], score=g['r']['score'] if g['done'] else None) for i, t, g in R[:50]])

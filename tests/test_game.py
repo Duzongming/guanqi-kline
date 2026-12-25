@@ -137,8 +137,6 @@ class Trade(unittest.TestCase):
             r = gene.gene('sh600001', s.bars[n - 1].date)
             self.assertEqual(r['y']['m'], 3)
             self.assertEqual((r['mxa'], r['lba'], r['mxd']), (2, [1, 0, 0, 0], s.bars[n - 2].date))
-            b = gene.blind('sh600001', s.bars[n - 1].date)
-            self.assertTrue('since' not in b and all('d' not in z for z in b['L']))
             gene._mem.clear()
 
     def test_num(self):
@@ -309,6 +307,28 @@ class Tide(unittest.TestCase):
 
 
 class Wind(unittest.TestCase):
+    def test_rate(self):
+        """强弱：高标、连板、只数、热度、昨天涨停的表现加减分；全是首板的是弱；历史结果弱到强一路变高。"""
+        r = lambda n: dict(n=n)
+        e = lambda **k: dict(dict(hot=1, pn=0, ret=None), **k)
+        a = wind.rate([r(4), r(2), r(2)] + [r(1)] * 7, e(hot=12, pn=3, ret=.05))
+        self.assertEqual((a['s'], a['q'], a['bad'], len(a['why'])), (8, 2, [], 5))
+        b = wind.rate([r(1)] * 3, e(pn=2, ret=-.01))
+        self.assertEqual((b['s'], b['q'], b['why'], len(b['bad'])), (-1, 0, [], 2))
+        self.assertEqual(wind.rate([r(2), r(1), r(1)], e(pn=1, ret=-.05))['q'], 1)      # 昨天只有 1 只的不算
+        self.assertEqual([x[2] for x in wind.RATE], sorted(x[2] for x in wind.RATE))
+
+    def test_names(self):
+        """训练里用真名：重名的加代码，行业题材重名的加括号；以前用代号的局打开就换成真名。"""
+        U = dict(sh600001=dict(name='甲股'), sz000002=dict(name='乙股'), sz000003=dict(name='甲股'))
+        with mock.patch.object(D, 'universe', lambda: U), mock.patch.object(wind, 'inds', lambda: ({}, {'T1': '芯片'})):
+            g = dict(lab={'sh600001': 'A01', 'sz000002': 'A02'}, il={'g:芯片': '题材1', 'T1': '板块1'}, ck=[[1, 'A02', 1, 'x'], [1, '', 1, 'y']], msg=['A01 开盘卖出，+1.0%'], done=False)
+            with mock.patch.object(G.db, 'one', lambda *a: dict(data=G.json.dumps(g))):
+                z = G.load(1)
+            self.assertEqual((z['lab'], z['il']), ({'sh600001': '甲股', 'sz000002': '乙股'}, {'g:芯片': '芯片', 'T1': '芯片（行业）'}))
+            self.assertEqual((z['ck'][0][1], z['ck'][1][1], z['msg']), ('乙股', '', ['甲股 开盘卖出，+1.0%']))
+            self.assertEqual((G.lab(z, 'sz000003'), G.who(z, '甲股000003'), G.glab(z, '')), ('甲股000003', 'sz000003', '其他'))
+
     def test_group(self):
         """一只只放一组，一只不少；还没有的题材不能用。"""
         T = [('甲', 20200101, set('abc')), ('乙', 20300101, set('abcd')), ('丙', 20200101, set('cde') | {'z%d' % k for k in range(200)})]

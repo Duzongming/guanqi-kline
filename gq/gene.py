@@ -72,12 +72,6 @@ def gene(i, d):
     return r
 
 
-def blind(i, d):
-    """训练里用的：去掉日期。"""
-    r = gene(i, d)
-    return r and dict({k: v for k, v in r.items() if k not in ('since', 'mxd')}, L=[{k: v for k, v in z.items() if k != 'd'} for z in r['L']])
-
-
 def brief(i, d):
     """盯盘表上用的一行。"""
     r = gene(i, d)

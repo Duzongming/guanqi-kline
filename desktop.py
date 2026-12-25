@@ -1,7 +1,7 @@
 """电脑窗口版入口（Windows / macOS 安装包用）：后台启动本机服务，用系统自带的网页组件开一个窗口，关窗就退出。"""
 import json, os, sys, threading, time, urllib.request
 
-VERSION = '1.2.1'
+VERSION = '1.2.2'
 
 
 def home():
