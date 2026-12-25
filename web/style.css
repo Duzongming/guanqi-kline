@@ -256,3 +256,4 @@ details.eye>summary>*{flex:none}details.eye>summary>.eyn{flex:0 1 auto;min-width
 .wp{display:flex;align-items:center;gap:8px;line-height:1.5}.wp>span{flex:1;min-width:0}.wp .btn{flex:none}
 @media(max-width:560px){.wh1>b{white-space:normal}.wh1 .wi{min-width:48px}}
 .gc1{height:min(400px,48vh)!important;margin:6px 0}
+.wfd{margin-top:2px}.fbx{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.fbx span{flex:1 1 90px;background:var(--soft);border-radius:8px;padding:6px 9px;font-size:12px;color:var(--sub)}.fbx b{display:block;font-size:15px;color:var(--tx);white-space:nowrap}

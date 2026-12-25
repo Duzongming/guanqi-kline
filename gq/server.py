@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, seat, follow, wave, game, gene, hope, live, wind, tide, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, seat, follow, wave, game, gene, hope, live, seal, wind, tide, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -249,6 +249,8 @@ def winds(a):
         d1 = wind.after(I(a, 'd')) if tide.ready() else 0
         q = wind.opened(d1) if d1 else None
         return {i: dict(s=s[i], n=n[i] if i in n else 0, g=gene.gene(i, I(a, 'd')), e=e[i], r=q and wind.verdict(i, e[i], *q)) for i in L}
+    if a.get('act') == 'fund':                           # 封单和涨停价成交量，比封板时间慢，单独要
+        return seal.many([i for i in (a.get('L') or [])[:12] if i in D.universe()], I(a, 'd'))
     if a.get('act') == 'check':                          # 这天的预期第二天准不准，一天天要，界面好显示进度
         return dict(r=hope.check(I(a, 'd')) if tide.ready() else None)
     if a.get('act') == 'score':                          # 提示卡说得准不准
@@ -284,6 +286,8 @@ def games(a):
         return game.auc(i)
     if act == 'seal':
         return game.seals(i, a.get('L') or [])
+    if act == 'fund':
+        return game.funds(i, a.get('L') or [])
     if act == 'del':
         game.load(i)
         db.run("delete from items where id=? and kind='game'", i)

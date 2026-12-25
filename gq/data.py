@@ -58,8 +58,8 @@ _gate, _glock = {}, threading.Lock()
 GAP = {'web.ifzq.gtimg.cn': 0.25, 'q.stock.sohu.com': 0.2, 'stock2.finance.sina.com.cn': 0.05}
 
 
-def http(url, ref='https://gu.qq.com/', timeout=8, tries=2):
-    """限速访问；对方提示过于频繁就停用该站 10 分钟，不硬闯。"""
+def http(url, ref='https://gu.qq.com/', timeout=8, tries=2, ua=True):
+    """限速访问；对方提示过于频繁就停用该站 10 分钟，不硬闯。ua=False 是用 Python 自己的标识。"""
     host = url.split('/')[2]
     err = None
     for k in range(tries):
@@ -73,7 +73,7 @@ def http(url, ref='https://gu.qq.com/', timeout=8, tries=2):
         if at > now:
             time.sleep(at - now)
         try:
-            r = urllib.request.Request(url, headers={'Referer': ref, 'User-Agent': 'Mozilla/5.0'})
+            r = urllib.request.Request(url, headers={'Referer': ref, 'User-Agent': 'Mozilla/5.0'} if ua else {})
             return _op.open(r, timeout=timeout).read()
         except urllib.error.HTTPError as e:
             err = e

@@ -1,7 +1,7 @@
 """短线实战：从历史里抽一段，连着过 20 个交易日。每天收盘定周期、仓位、主线、选股和计划，第二天看竞价执行，尾盘处理持仓。
 股票、题材、日期都是真的（名字是现在的叫法）；按规则算的周期等你判完才给。买卖按日线算：集合竞价按开盘价，打板按涨停价，尾盘按收盘价。"""
 import bisect, json, random, statistics as S, threading, time
-from . import data as D, db, gene, hope, tide, wind
+from . import data as D, db, gene, hope, seal, tide, wind
 from .engine import Reject
 
 N, FEE, TAX = 20, .0003, .0005
@@ -663,6 +663,16 @@ def seals(gid, L):
     s, n = wind.seals(list(I), d), wind.nets(list(I), d)
     e = hope.many(I, d, True)
     return {x: dict(s=s[i], n=n[i] if i in n else 0, g=gene.gene(i, d), e=e[i]) for i, x in I.items()}
+
+
+def funds(gid, L):
+    """最近收盘那天，这几只的封单和涨停价成交量。"""
+    g = load(gid)
+    if g['stage'] != 'plan':
+        return {}
+    I = {who(g, n): n for n in L[:12]}
+    r = seal.many(list(I), g['ds'][g['t']])
+    return {n: r[i] for i, n in I.items()}
 
 
 def now():

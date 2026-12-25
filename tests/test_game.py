@@ -329,6 +329,18 @@ class Wind(unittest.TestCase):
             self.assertEqual((z['ck'][0][1], z['ck'][1][1], z['msg']), ('乙股', '', ['甲股 开盘卖出，+1.0%']))
             self.assertEqual((G.lab(z, 'sz000003'), G.who(z, '甲股000003'), G.glab(z, '')), ('甲股000003', 'sz000003', '其他'))
 
+    def test_seal(self):
+        """封单列表认得出、样子不对的不要；涨停价成交量和日线对不上就不给。"""
+        from gq import seal
+        r = lambda c, a, z: [c] + [0] * 7 + [z] + [0] * 14 + [a, 0]
+        self.assertEqual(seal.parse([r('600001', 300, 100), r('300002', 5, 5), r('920003', 9, 1), r('000004', 1, 9), r('longhu.com', 9, 1), ['600005'], r('600006', None, 1), r('600007', 8, 0)]),
+                         {'sh600001': [300, 100], 'sz300002': [5, 5], 'bj920003': [9, 1], 'sh600007': [8, None]})
+        T = [(1099, 60), (1100, 30), (1100, 10)]
+        self.assertEqual(seal.share(T, 11.0, 10000), 4000)
+        self.assertEqual(seal.share(T, 11.0, 100), 40)       # 逐笔按股给的
+        self.assertIsNone(seal.share(T, 11.0, 20000))
+        self.assertIsNone(seal.share([], 11.0, 10000))
+
     def test_group(self):
         """一只只放一组，一只不少；还没有的题材不能用。"""
         T = [('甲', 20200101, set('abc')), ('乙', 20300101, set('abcd')), ('丙', 20200101, set('cde') | {'z%d' % k for k in range(200)})]
