@@ -269,6 +269,8 @@ def games(a):
     act = a.get('act')
     if act == 'list':
         return game.lists()
+    if act == 'now':                                     # 首页上那行：没过完的练到第几天
+        return game.now()
     if act == 'new':
         return game.new()
     i = I(a, 'id')

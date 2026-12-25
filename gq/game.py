@@ -635,6 +635,15 @@ def seals(gid, L):
     return {x: dict(s=s[i], n=n[i] if i in n else 0, g=gene.blind(i, d), e=e[i]) for i, x in I.items()}
 
 
+def now():
+    """最近一局没过完的 → {k 第几天, n 一共几天, gain}；没有是空的。"""
+    for r in db.q("select data from items where kind='game' order by t desc limit 50"):
+        g = json.loads(r['data'])
+        if not g['done']:
+            return dict(k=g['t'], n=N, gain=Book(g['b']).total() - 1)
+    return {}
+
+
 def lists():
     ok = tide.ready()
     R = [(r['id'], r['t'], json.loads(r['data'])) for r in db.q("select * from items where kind='game' order by t desc")]
