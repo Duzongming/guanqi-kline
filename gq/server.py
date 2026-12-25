@@ -347,6 +347,17 @@ def ticks(a):
         return dict(v=r.ticks(I(a, 'i')))
 
 
+@api('sealof')
+def sealof(a):
+    """某天的最大封单、收盘封单、涨停价成交。训练里只给已经走完的那天。"""
+    if a.get('sid'):
+        return dict(v=seal.one(a['sid'], I(a, 'date')))
+    r = rnd(a)
+    with r.lock:
+        k = r.sealday(I(a, 'i'))
+    return dict(v=seal.one(*k) if k else None)
+
+
 @api('topup')
 def topup(a):
     r = rnd(a)

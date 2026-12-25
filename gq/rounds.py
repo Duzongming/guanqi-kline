@@ -342,6 +342,12 @@ class Round:
                     break
         return out[::-1] or None
 
+    def sealday(self, y):
+        """能不能看第 y 根那天的封单：是全天的数，只给已经收盘的日子。能看是 (品种, 日期)。"""
+        if self.kind != 'A' or self.tf in ('5', '60') or not 0 <= y <= self.i or y == self.i and self.sub != FULL:
+            return None
+        return self.sid, self.dates[y]
+
     def _decay(self, t):
         """筹码的历史换手衰减系数 = 1 / (1 - 十大流通股东占流通股比例)；从公告那天起才用。[[第几根, 系数, 合计持股, 流通A股]]"""
         if t is None:

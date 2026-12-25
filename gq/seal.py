@@ -134,3 +134,15 @@ def many(L, d):
         return i, dict(m=m, z=z, h=h)
     with cf.ThreadPoolExecutor(3 if D.EASE else 5) as ex:
         return dict(ex.map(one, L))
+
+
+def one(i, d):
+    """分时图上用：那天碰过涨停价才有 dict(m 最大封单, z 收盘封单, h 涨停价成交, up 收盘封没封住)，没碰过、还没收盘是 None。"""
+    now = _bj()
+    if i not in D.universe() or d == int(now.strftime('%Y%m%d')) and now.hour < 15:
+        return None
+    s = D.series(i)
+    x = next((x for x in range(len(s.bars) - 1, -1, -1) if s.bars[x].date <= d), -1)
+    if x < 0 or s.meta['kind'] != 'A' or s.bars[x].date != d or not s.limit[x] or s.bars[x].h < s.limit[x][0] - .001:
+        return None
+    return dict(many([i], d)[i], up=s.bars[x].c > s.limit[x][0] - .001)

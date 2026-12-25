@@ -101,5 +101,19 @@ class Real(unittest.TestCase):
         self.assertEqual((b.q, b.bal), (333, 9999.0))
 
 
+
+class Seal(unittest.TestCase):
+    def test_only_finished_days(self):
+        """封单是全天的数：当天没走完、还没走到的都不给。"""
+        from gq.rounds import Round, FULL
+
+        class R:
+            kind, tf, i, sid, dates = 'A', 'd', 1, 'sz000001', [20240102, 20240103, 20240104]
+        r = R()
+        for y, sub, ok in ((1, FULL, 1), (1, 240, 0), (1, 0, 0), (1, 'touch', 0), (0, 0, 1), (2, FULL, 0), (-1, FULL, 0)):
+            r.sub = sub
+            self.assertEqual(Round.sealday(r, y), ('sz000001', R.dates[y]) if ok else None, (y, sub))
+
+
 if __name__ == '__main__':
     unittest.main()
