@@ -312,6 +312,28 @@ def sides(market, code, date):
     return out if st else []
 
 
+def trades(market, code, date):
+    """9:30 到 15:00 的逐笔 [(第几分钟 0～239, 价格整数, 手, 0 主动买 1 主动卖 2 说不清)]，从早到晚。没有就是 []。"""
+    out, st = [], 0
+    while st < 60000:
+        b = call(bytes.fromhex('0c013001000112001200b50f') + struct.pack('<IH6sHH', date, market, code.encode(), st, 2000))
+        n, p, last, pg = struct.unpack('<H', b[:2])[0] if len(b) > 6 else 0, 6, 0, []
+        for _ in range(n):
+            t = struct.unpack('<H', b[p:p + 2])[0]
+            x, p = _vint(b, p + 2)
+            v, p = _vint(b, p)
+            k, p = _vint(b, p)
+            _, p = _vint(b, p)
+            last += x
+            if k in (0, 1, 2) and 570 <= t <= 900 and v > 0:
+                pg.append((min(119, t - 570) if t < 780 else min(239, t - 660), last, v, k))
+        out = pg + out
+        st += n
+        if n < 1000:
+            break
+    return out
+
+
 def auction_book(market, code, date):
     """竞价明细 [(时刻分钟, 秒, 价, 匹配量, 未匹配量)]，量是手，未匹配正数在买方、负数在卖方。2025-07-22 起有。"""
     q = struct.pack('<H6s5I', market, code.encode(), date, 3, 0, 0, 500)

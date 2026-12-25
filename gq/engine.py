@@ -2,7 +2,8 @@
 import math
 
 DEF = dict(lev=1, fee=0.0003, levfee=0.0003, mm=0.5, frac=False, t1=False, ban=False, short=False,
-           call=False, tp=0, sl=0, trail='', autosell=0, dp=2, ratio=1.0, step=1)      # step：数量最小一档，期货和指数本金不够时用 0.01
+           call=False, tp=0, sl=0, trail='', autosell=0, dp=2, ratio=1.0, step=1, real=False, tax=.0005, least=0)
+# step：数量最小一档，期货和指数本金不够时用 0.01，真实规则下是 100 股一手；real：按真实 A 股收费；tax：印花税；least：一次最少买多少股
 EPS = 1e-7
 
 
@@ -56,6 +57,11 @@ class Book:
     def fee(self):
         return self.cfg['levfee'] if self.cfg['lev'] > 1 else self.cfg['fee']
 
+    def _fee(self, amt, sell=False):
+        if self.cfg.get('real'):                         # 佣金万 2.5 最低 5 元，过户费十万分之一，卖出另收印花税
+            return max(5.0, amt * .00025) + amt * .00001 + (amt * self.cfg.get('tax', .0005) if sell else 0)
+        return amt * self.fee
+
     @property
     def equity(self):
         return self.bal + (self.price - self.avg) * self.q
@@ -67,7 +73,8 @@ class Book:
     @property
     def held(self):
         """限价单冻结：保证金 + 手续费 + 1 元（A 规则实测）。"""
-        return sum(o['qty'] * o['price'] * (1 / self.cfg['lev'] + self.fee) + 1 for o in self.orders if o['type'] == 'limit' and o['open'])
+        x = 5 if self.cfg.get('real') else 1
+        return sum(o['qty'] * o['price'] * (1 / self.cfg['lev'] + self.fee) + x for o in self.orders if o['type'] == 'limit' and o['open'])
 
     @property
     def avail(self):
@@ -85,8 +92,9 @@ class Book:
             return 0
         if self.cfg['frac']:                             # B 规则实测：数量 = 本金×杠杆 /（价×(1+费率)）
             return self.avail * self.cfg['lev'] / (p * (1 + self.fee))
-        x = max(0.0, self.avail) * self.cfg['ratio'] / (p * (1 / self.cfg['lev'] + self.fee))
-        return self.floor(x)
+        x = max(0.0, self.avail - (5 if self.cfg.get('real') else 0)) * self.cfg['ratio'] / (p * (1 / self.cfg['lev'] + self.fee))
+        x = self.floor(x)
+        return x if x >= self.cfg.get('least', 0) else 0
 
     def floor(self, x):
         s = self.cfg.get('step', 1)
@@ -104,7 +112,7 @@ class Book:
 
     # ---- 成交 ----
     def _open(self, side, qty, price, kind, why, how='市价'):
-        fee = qty * price * self.fee
+        fee = self._fee(qty * price, side < 0)
         if self.cfg['frac']:
             self.lock += qty * price * (1 + self.fee) / self.cfg['lev']
             self.ofee += fee
@@ -164,7 +172,7 @@ class Book:
             self.lock *= 1 - k
             self.ofee *= 1 - k
         else:
-            fee = r2(qty * price * self.fee)
+            fee = r2(self._fee(qty * price, s > 0))
         base = self.avg * qty / self.cfg['lev']
         self.bal += gross - fee
         self.fees += fee
@@ -220,7 +228,12 @@ class Book:
     def _qty(self, qty, mx, what='买入'):
         q = float(qty)
         if not self.cfg['frac']:
-            q = self.floor(q)
+            if q < mx or q % self.cfg.get('step', 1):       # 剩下的零股可以一次卖完
+                q = mx if abs(q - mx) < 1e-6 else self.floor(q)
+        if q <= 0 and self.cfg.get('real'):
+            raise Reject('不够一手：%s要是 100 股的整数倍' % what)
+        if 0 < q < self.cfg.get('least', 0) and what in ('买入', '挂单') and not (what == '挂单' and self.q):
+            raise Reject('科创板一次最少买 %d 股' % self.cfg['least'])
         if q <= 0:
             raise Reject('%s数量必须大于0' % what)
         if q > mx * (1 + 1e-9) + 1e-6:

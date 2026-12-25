@@ -412,6 +412,21 @@ def sides(i, date):
     return r
 
 
+_tks = {}
+
+
+def ticks(i, date):
+    """一天的逐笔 [(第几分钟, 价, 手, 方向)]；没有就是 []。只留最近看的几天在内存里。"""
+    k = (i, date)
+    if k not in _tks:
+        u = 1000 if universe()[i]['kind'] in 'EC' else 100
+        L = [(m, p / u, v, a) for m, p, v, a in tdx.trades({'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], i[2:], date)]
+        while len(_tks) > 7:
+            _tks.pop(next(iter(_tks)), None)
+        _tks[k] = L
+    return _tks[k]
+
+
 def industry(i):
     """通达信行业（最细一级），只读本机文件；没有就是空。"""
     global _ind

@@ -1,7 +1,8 @@
 """短线实战：从历史里抽一段，连着过 20 个交易日。每天收盘定周期、仓位、主线、选股和计划，第二天看竞价执行，尾盘处理持仓。
-股票、题材、日期都是真的（名字是现在的叫法）；按规则算的周期等你判完才给。买卖按日线算：集合竞价按开盘价，打板按涨停价，尾盘按收盘价。"""
+股票、题材、日期都是真的（名字是现在的叫法）；按规则算的周期等你判完才给。
+两种走法：盘中（g['live']）从 9:25 按分钟走到收盘，真金额、整手、逐笔撮合，见 pan.py；快速的只有开盘和尾盘两步，买卖按日线算：集合竞价按开盘价，打板按涨停价，尾盘按收盘价。"""
 import bisect, json, random, statistics as S, threading, time
-from . import data as D, db, gene, hope, seal, tide, wind
+from . import data as D, db, gene, hope, pan, seal, tide, wind
 from .engine import Reject
 
 N, FEE, TAX = 20, .0003, .0005
@@ -147,9 +148,11 @@ def save(gid, g):
     db.run('update items set data=? where id=?', db.J(g), gid)
 
 
-def new():
+def new(live=False, cap=100000):
     if not tide.ready():
         raise Reject('每天的市场档案还没建好，建好就能开始')
+    if live and not pan.ready():
+        raise Reject('每天的盘中异动名单还在整理，好了就能开始')
     ds = tide.market()[0]
     a, z = max(253, bisect.bisect_left(ds, 20180101)), len(ds) - N - 5
     if z <= a:
@@ -159,6 +162,9 @@ def new():
     L = [k for k in range(a, z) if all(abs(k - u) > N for u in U)] or list(range(a, z))
     k = random.choice(L)
     g = dict(ds=ds[k:k + N + 1], t=0, stage='plan', b=Book().dump(), P=[], pos=[0], ck=[], lab={}, il={}, real=1, done=False, t0=time.time(), msg=[])
+    if live:
+        g.update(live=1, cap0=num(cap, 10000, 1e8, '本金'), m=0, O=[], F=[], W=[], oid=0)
+        pan.warm(g['ds'][1])
     return dict(id=db.run('insert into items(kind,t,data) values(?,?,?)', 'game', time.time(), db.J(g)))
 
 
@@ -225,10 +231,11 @@ def look(g, t):
     """昨晚的盯盘表，今天 9:25 落在哪一档。"""
     k = bisect.bisect_left(tide.market()[0], g['ds'][t]) - 1
     z = eye(g, k)
+    z['A'] = []                                          # 开盘另外放：x['g'] 是股性，不能盖掉
     for x in z['L']:
         q = quote(who(g, x['n']), g['ds'][t])
-        x['g'] = round(q['o'] - 1, 4) if q else None
-        x['t'] = tide.tier(x['e'], x['g']) if q else None
+        v = round(q['o'] - 1, 4) if q else None
+        z['A'].append(dict(n=x['n'], g=v, t=tide.tier(x['e'], v) if q else None))
     L = [r['gap'] for r in tide.day(g['ds'][t])['L'] if r['p']]
     z['mt'] = tide.tier(z['mass'], sum(L) / len(L)) if L else None
     return z
@@ -280,6 +287,12 @@ def hold(g, b, stage):
             o['can'] = bool(q) and g['t'] > h['t0'] and not lim
             o['no'] = '' if o['can'] else '停牌' if not q else '今天刚买，明天才能卖' if g['t'] <= h['t0'] else '跌停，卖不出'
             o['due'] = due(h, q, g['t'], stage == 'tail')
+        z = g.get('live') and next((x for x in out if x['n'] == o['n']), None)
+        if z:                                            # 分几次买的合成一行
+            k = z['v'] / (1 + z['gain']) + o['v'] / (1 + o['gain'])
+            z['v'] += o['v']
+            z['gain'] = z['v'] / k - 1
+            continue
         out.append(o)
     return out
 
@@ -289,10 +302,19 @@ def show(gid, g=None):
     if g['done']:
         return dict(id=gid, done=True, **g['r'])
     n, b, t = len(g['lab']), Book(g['b']), g['t']
-    o = dict(id=gid, done=False, t=t, d=g['ds'][t], n=N, stage=g['stage'], eq=b.eq, cash=b.cash / b.total(), pos=g['pos'], H=hold(g, b, g['stage']), msg=g['msg'], cap=CAP)
+    o = dict(id=gid, done=False, t=t, d=g['ds'][t], n=N, stage=g['stage'], eq=b.eq, cash=b.cash / b.total(), pos=g['pos'], H=hold(g, b, g['stage']) if g['stage'] != 'live' else [], msg=g['msg'], cap=CAP)
+    if g.get('live'):
+        o.update(live=1, cap0=g['cap0'], money=round(b.total() * g['cap0'], 2))
     if g['stage'] == 'plan':
         o['mk'] = board(g, t)
         o['back'] = back(g, t - 1) if t else None
+    elif g['stage'] == 'live':
+        p = g['P'][-1]
+        o['plan'] = dict(c=p['c'], cap=p['cap'], main=real(p['main']), sub=real(p['sub']), K=[dict(n=lab(g, x['i']), lo=x['lo'], hi=x['hi'], way=x['way'], size=x['size'], exit=x['exit'], stop=x['stop'], note=x.get('note', ''), gap=pan.gap(g['ds'][t], x['i'])) for x in p['K']])
+        o['back'], o['dawn'], o['fee'] = back(g, t - 1), dawn(g, t), g['ds'][t] >= 20230828
+        if o['back']:
+            o['back']['tip'] = tide.tips(bisect.bisect_left(tide.market()[0], g['ds'][t - 1]))
+        o['pan'] = screen(g, b, pan.day(g['ds'][t]), -1)
     else:
         p = g['P'][-1]
         o['plan'] = dict(c=p['c'], cap=p['cap'])
@@ -342,7 +364,7 @@ def step(gid, a):
         if a.get('t') != g['t'] or a.get('stage') != g['stage']:
             raise Reject('这一步已经走过了，刷新看看')
         b = Book(g['b'])
-        dict(plan=plan, open=opened, tail=tail)[g['stage']](g, b, a)
+        dict(plan=plan, open=opened, tail=tail, live=shut)[g['stage']](g, b, a)
         g['b'] = b.dump()
         save(gid, g)
         return show(gid, g)
@@ -369,10 +391,267 @@ def plan(g, b, a):
     g['P'].append(dict(c=c, cap=cap, main=il.get(a.get('main'), ''), sub=il.get(a.get('sub'), ''), K=K, acts=[]))
     g['t'] += 1
     g['msg'] = []
-    if K or b.H:
+    if g.get('live'):
+        begin(g, b, a)
+    elif K or b.H:
         g['stage'] = 'open'
     else:
         over(g, b)
+
+
+# ---------- 盘中 ----------
+# 账本里的钱仍是「本金的几倍」，乘 cap0 就是元；持仓多记 q 股数、px 买入均价、oid 哪张单子买的。
+def begin(g, b, a):
+    """第二天 9:25：除权、隔夜单和竞价单先撮合。"""
+    c0, d, p = g['cap0'], g['ds'][g['t']], g['P'][-1]
+    g['b0'] = b.dump()                                   # 中途结束时退回到这里
+    g['b0'] = json.loads(json.dumps(g['b0']))
+    g.update(m=0, O=[], F=[], W=[], stage='live')
+    if a.get('skip') and not p['K'] and not b.H:         # 空仓，直接过一天
+        return over(g, b)
+    y = pan.day(d)
+    for h in b.H:
+        s, x = at(h['i'], d)
+        r = s.factor[x] / s.factor[x - 1] if x else 1
+        if r > 1.00001:                                  # 除权除息：总值不变，折成更多的股
+            q = int(h['q'] * r)
+            b.cash += (h['q'] * r - q) * s.ref[x] / c0
+            h['px'], h['q'], h['v'] = h['px'] / r, q, q * s.ref[x] / c0
+            g['msg'].append('%s 今天除权（%s），按总值不变折成 %d 股' % (lab(g, h['i']), s.label[x] or '除权', q))
+    au = set(a.get('auc') or [])
+    for i in dict.fromkeys(h['i'] for h in b.H):
+        z = y.add(i)
+        if z and lab(g, i) in au:
+            put(g, b, y, dict(i=i, side=-1, p=z['dn'] or D.rnd(z['ref'] * .7), q=sum(h['q'] for h in b.H if h['i'] == i), why='计划开盘卖'), 0)
+    for x in p['K']:
+        z = y.add(x['i'])
+        n = lab(g, x['i'])
+        if not z:
+            g['msg'].append('%s 今天停牌' % n)
+        elif x['way'] == 'open':
+            pr = D.rnd(z['ref'] * (1 + x['hi']))
+            pr = min(pr, z['u'] or pr)
+            q = pan.full(x['i'], min(x['size'] * b.total() * c0, free(g, b)), pr)
+            if q:
+                put(g, b, y, dict(i=x['i'], side=1, p=pr, q=q, why='昨晚挂的单'), 0)
+            else:
+                g['msg'].append('%s 一手要 %.0f 元，%g 成仓不够，没挂单' % (n, pr * (200 if x['i'][:5] == 'sh688' else 100), x['size'] * 10))
+    for o in list(g['O']):
+        fills(g, b, y, o, pan.opening(o, y.S[o['i']]), 0)
+
+
+def free(g, b):
+    """还能用的钱（元）：减掉买单冻结的。"""
+    return b.cash * g['cap0'] - sum(o['left'] * o['p'] * 1.0003 + 5 for o in g['O'] if o['side'] > 0)
+
+
+def able(g, b, i):
+    """今天能卖、还没挂出去的股数（T+1）"""
+    return sum(h['q'] for h in b.H if h['i'] == i and h['t0'] < g['t']) - sum(o['left'] for o in g['O'] if o['side'] < 0 and o['i'] == i)
+
+
+def put(g, b, y, a, m):
+    """挂一张单。a：{i, side, p, q, stop 条件单的触发价, why}"""
+    i, side, z = a['i'], 1 if int(a['side']) > 0 else -1, y.S[a['i']]
+    p, stop = D.rnd(num(a['p'], .01, 1e5, '价格')), D.rnd(num(a.get('stop') or 0, 0, 1e5, '触发价'))
+    if stop:
+        side, p = -1, z['dn'] or D.rnd(z['ref'] * .5)
+    if z['u'] and not z['dn'] - 1e-6 <= p <= z['u'] + 1e-6:
+        raise Reject('价格要在跌停 %.2f 到涨停 %.2f 之间' % (z['dn'], z['u']))
+    can = able(g, b, i)
+    try:
+        q = pan.lot(i, a['q'], side, can)
+    except (TypeError, ValueError, OverflowError):
+        raise Reject('数量不对')
+    if side > 0:
+        need = q * p * 1.0003 + 5
+        if need > free(g, b) + .01:
+            raise Reject('钱不够：要 %.0f 元，可用 %.0f 元' % (need, max(0, free(g, b))))
+    elif q > can:
+        raise Reject('今天买的明天才能卖' if can <= 0 and any(h['i'] == i for h in b.H) and not any(o['i'] == i and o['side'] < 0 for o in g['O']) else '最多能卖 %d 股' % max(0, can))
+    if stop and stop >= y.px(i, m) - 1e-6:
+        raise Reject('触发价要低于现价 %.2f' % y.px(i, m))
+    g['oid'] += 1
+    o = dict(id=g['oid'], i=i, side=side, p=p, q=q, left=q, stop=stop, cond=stop, amt=0.0, fee=0.0, m=m, why=str(a.get('why') or ''))
+    o['ahead'] = round(pan.ahead(y, o, m))
+    g['O'].append(o)
+    return o
+
+
+def fills(g, b, y, o, L, m):
+    """成交记进账本。L：[(价, 股)]"""
+    c0, d, i, t = g['cap0'], g['ds'][g['t']], o['i'], g['t']
+    for p, n in L:
+        was, o['amt'] = o['fee'], o['amt'] + p * n
+        o['fee'] = pan.fee(o['side'], o['amt'], d)
+        f = o['fee'] - was
+        if o['side'] > 0:
+            b.cash -= (p * n + f) / c0
+            h = next((h for h in b.H if h.get('oid') == o['id']), None)
+            if not h:
+                k = next((x for x in g['P'][-1]['K'] if x['i'] == i), None)
+                z = y.S[i]
+                h = dict(i=i, ind=wind.inds()[0].get(i, ''), t0=t, cost=0.0, v=0.0, gap=z['o'] / z['ref'] - 1, lo=k['lo'] if k else -1, hi=k['hi'] if k else 1, way='live', exit=k['exit'] if k else 'board', stop=k['stop'] if k else .05, bad=0,
+                         q=0, px=0.0, oid=o['id'], m=m, tmp=int(not k))
+                b.H.append(h)
+            h['px'] = (h['px'] * h['q'] + p * n) / (h['q'] + n)
+            h['q'] += n
+            h['cost'] += (p * n + f) / c0
+            h['v'] = h['q'] * y.S[i]['ref'] / c0          # 收盘时再乘当天涨跌
+        else:
+            b.cash += (p * n - f) / c0
+            left = n
+            for h in [h for h in b.H if h['i'] == i and h['t0'] < t]:
+                k = min(left, h['q'])
+                if not k:
+                    break
+                w = k / h['q']
+                got = (p * k - f * k / n) / c0
+                x = next((x for x in b.T if x.get('so') == o['id'] and x['oid'] == h['oid'] and x['t1'] == t), None)
+                if x:
+                    x['sx'] = (x['sx'] * x['q'] + p * k) / (x['q'] + k)
+                    x['q'] += k
+                    x['cost'] += h['cost'] * w
+                    x['got'] += got
+                else:
+                    b.T.append(dict({a: v for a, v in h.items() if a != 'v'}, q=k, cost=h['cost'] * w, t1=t, got=got, why='%s %s卖出' % (pan.hm(m), '止损条件单' if o.get('hit') else '竞价' if not m else ''), so=o['id'], sx=p, m1=m))
+                h['q'] -= k
+                h['cost'] *= 1 - w
+                h['v'] *= 1 - w
+                left -= k
+            b.H[:] = [h for h in b.H if h['q'] > 0]
+        g['F'].append(dict(m=m, i=i, side=o['side'], p=p, q=n, fee=round(f, 2), o=o['id']))
+    if o['left'] <= 0 and o in g['O']:
+        g['O'].remove(o)
+
+
+def screen(g, b, y, frm, sel=None):
+    """界面要的眼前这一刻。"""
+    m, c0 = g['m'], g['cap0']
+    nm, N = lambda i: lab(g, i), len(g['lab'])
+    ext = [x['i'] for x in g['P'][-1]['K']] + [h['i'] for h in b.H] + g['W']
+    o = pan.board(y, m, frm, nm, ext)
+    H, mk = {}, 0.0
+    for h in b.H:
+        px = y.px(h['i'], m) if h['i'] in y.S else quote_px(h['i'], g['ds'][g['t']])
+        mk += h['q'] * px
+        z = H.setdefault(h['i'], dict(n=nm(h['i']), q=0, can=0, cost=0.0, px=px, halt=h['i'] not in y.S, day=0, exit=h['exit'], stop=h['stop']))
+        z['q'] += h['q']
+        z['cost'] += h['cost'] * c0
+        z['day'] = max(z['day'], g['t'] - h['t0'])
+    for i, z in H.items():
+        z['can'] = 0 if z['halt'] else max(0, able(g, b, i))
+        z['gain'] = z['q'] * z['px'] / z['cost'] - 1
+        z['pnl'] = round(z['q'] * z['px'] - z['cost'], 2)
+        z['cost'] = round(z['cost'] / z['q'], 3)
+    tot = b.cash * c0 + mk
+    o.update(H=list(H.values()), O=[dict(id=q['id'], n=nm(q['i']), side=q['side'], p=q['p'], q=q['q'], left=q['left'], stop=q['cond'], t=pan.hm(q['m']), wait=0 if (q['p'] - y.px(q['i'], m)) * q['side'] > 1e-6 and not q['cond'] else max(0, round(q['ahead'])), hit=q.get('hit', 0)) for q in g['O']],
+             F=[dict(f, n=nm(f['i']), t=pan.hm(f['m'])) for f in g['F']], cash=round(free(g, b), 2), total=round(tot, 2), day=round(tot - total0(g), 2), mkv=round(mk, 2), W=[nm(i) for i in g['W']], K=[nm(x['i']) for x in g['P'][-1]['K']])
+    if sel and y.add(sel):                               # 停牌的没有分时，别挡住往下走
+        o['look'] = dict(pan.look(y, sel, m, frm), n=nm(sel), i=sel)
+    o['new'] = len(g['lab']) != N
+    return o
+
+
+def quote_px(i, d):
+    """停牌的按最近一次收盘价"""
+    s = D.series(i)
+    return s.bars[max(0, bisect.bisect_right(s.bars, d, key=lambda b: b.date) - 1)].c
+
+
+def total0(g):
+    z = g['b0']
+    return (z['cash'] + sum(h['v'] for h in z['H'])) * g['cap0']
+
+
+def live(gid, a):
+    """盘中的一步：tick 走 k 分钟，buy / sell / stop 下单，cancel 撤单，look 看一只，add / del 自选。"""
+    with _l:
+        g = load(gid)
+        if g['done'] or g['stage'] != 'live' or a.get('t') != g['t']:
+            raise Reject('这一天已经收盘了，刷新看看')
+        b, y, op, m = Book(g['b']), pan.day(g['ds'][g['t']]), a.get('op'), g['m']
+        sel = who(g, a['n']) if a.get('n') else None
+        frm = m
+        if op == 'tick':
+            if a.get('m') != m:
+                raise Reject('这一分钟已经走过了')
+            for _ in range(max(1, min(240, int(a.get('k') or 1)))):
+                if g['m'] >= 240:
+                    break
+                g['m'] += 1
+                n = len(g['F'])
+                for o in list(g['O']):
+                    fills(g, b, y, o, pan.match(o, y.trades(o['i'])[g['m'] - 1]), g['m'])
+                if len(g['F']) > n and a.get('k', 1) > 1:    # 有成交就停下来看
+                    break
+        elif op in ('buy', 'sell', 'stop'):
+            if m >= 240:
+                raise Reject('已经收盘了')
+            if not sel or not y.add(sel):
+                raise Reject('这只股票今天停牌，或者没有分时')
+            put(g, b, y, dict(i=sel, side=1 if op == 'buy' else -1, p=a.get('p') or .01, q=a.get('q'), stop=a.get('p') if op == 'stop' else 0), m)
+        elif op == 'cancel':
+            if 237 <= m < 240:
+                raise Reject('14:57 以后是收盘竞价，不能撤单')
+            g['O'] = [o for o in g['O'] if a.get('o') != 'all' and o['id'] != a.get('o')]
+        elif op == 'add':
+            i = a.get('i')
+            if D.universe().get(i, {}).get('kind') != 'A' or not y.add(i):
+                raise Reject('这只股票那天停牌，或者没有分时')
+            if i not in g['W']:
+                g['W'].append(i)
+            sel = i
+        elif op == 'del':
+            g['W'] = [i for i in g['W'] if i != sel]
+            sel = None
+        if op == 'look' and sel and not y.add(sel):
+            raise Reject('这只股票今天停牌，或者没有分时')
+        r = screen(g, b, y, frm, sel)
+        if op != 'look' or r['new']:
+            g['b'] = b.dump()
+            save(gid, g)
+        return r
+
+
+def shut(g, b, a):
+    """收盘：没走完的先走完，照计划做没做记下来。"""
+    y, t, p, ck = pan.day(g['ds'][g['t']]), g['t'], g['P'][-1], g['ck']
+    while g['m'] < 240:
+        g['m'] += 1
+        for o in list(g['O']):
+            fills(g, b, y, o, pan.match(o, y.trades(o['i'])[g['m'] - 1]), g['m'])
+    got = {f['i'] for f in g['F'] if f['side'] > 0}
+    for x in p['K']:
+        q, n = quote(x['i'], g['ds'][t]), lab(g, x['i'])
+        fit = bool(q) and x['lo'] - 1e-9 <= q['o'] - 1 <= x['hi'] + 1e-9
+        if x['i'] in got:
+            p['acts'].append([x['i'], 'buy', ''])
+            ck.append([t, n, int(fit), '照计划买' if fit else '开盘不在计划范围里，还是买了'])
+        else:
+            tried = any(o['i'] == x['i'] and o['side'] > 0 for o in g['O'])
+            p['acts'].append([x['i'], 'miss' if tried else 'skip', '挂了单，没成交' if tried else ''])
+            if q and not tried:
+                ck.append([t, n, .5 if fit else 1, '开盘符合计划，却没买' if fit else '不符合计划，放弃了'])
+    for i in got - {x['i'] for x in p['K']}:
+        ck.append([t, lab(g, i), .5, '不在昨晚的计划里，盘中临时买的'])
+    sold = {f['i'] for f in g['F'] if f['side'] < 0}
+    for h in b.H:
+        q = quote(h['i'], g['ds'][t])
+        w = q and t > h['t0'] and (due(h, q, t, False) or due(h, q, t, True))
+        if w and not q['dn'] and h['i'] not in sold:
+            h['bad'] = 1
+            ck.append([t, lab(g, h['i']), 0, w + '，没卖'])
+    for i in sold:
+        ck.append([t, lab(g, i), 1, '卖出了'])
+    say = {}
+    for f in g['F']:
+        z = say.setdefault((f['i'], f['side']), [0, 0.0])
+        z[0] += f['q']
+        z[1] += f['q'] * f['p']
+    g['msg'] = ['%s %s %d 股，均价 %.2f' % (lab(g, i), '买进' if k > 0 else '卖出', v[0], v[1] / v[0]) for (i, k), v in say.items()] + ['%s 的%s单没成交，收盘自动撤了' % (lab(g, o['i']), '买' if o['side'] > 0 else '条件' if o['cond'] else '卖') for o in g['O']]
+    g.update(O=[])
+    over(g, b)
 
 
 def opened(g, b, a):
@@ -447,6 +726,8 @@ def over(g, b):
         ok = g['pos'][-1] <= cap + .03
         g['ck'].append([t, '', int(ok), '仓位没超自己定的上限' if ok else '仓位 %d%%，超过自己定的 %d%%' % (g['pos'][-1] * 100, cap * 100)])
     g['stage'] = 'plan'
+    if g.get('live') and t < N:
+        pan.warm(g['ds'][t + 1])
     if t >= N:
         g['b'] = b.dump()
         finish(g)
@@ -528,6 +809,8 @@ def blame(g, x):
         return '方向', '不在自己定的主线、备选里' if p['main'] or p['sub'] else '没定主线就买了'
     if not x['lo'] - 1e-9 <= x['gap'] <= x['hi'] + 1e-9:
         return '买点', '开盘 %+.1f%%，不在计划的范围里' % (x['gap'] * 100)
+    if x.get('tmp'):
+        return '买点', '不在昨晚的计划里，盘中临时买的'
     if x['bad']:
         return '纪律', '该卖的时候没照计划卖'
     return '正常', '每一步都没错，属于正常亏损'
@@ -544,8 +827,13 @@ def seen(g, x):
     if j is None or e is None:
         return o
     f = lambda y, v: v * s.factor[y]
-    buy = f(j, s.bars[j].o if x['way'] == 'open' else s.limit[j][0])
-    out = f(e, s.bars[e].o if '开盘' in x['why'] else s.bars[e].c)
+    if x.get('px'):                                      # 盘中走的：真实成交均价；除权折过的，均价已经跟着折到卖出那天
+        buy = f(e, x['px'])
+        out = f(e, x.get('sx') or s.bars[e].c)
+        o.update(px=round(x['px'], 2), sx=round(x.get('sx') or s.bars[e].c, 2), q=x['q'], m0=pan.hm(x['m']), m1=pan.hm(x['m1']) if x.get('m1') is not None else '')
+    else:
+        buy = f(j, s.bars[j].o if x['way'] == 'open' else s.limit[j][0])
+        out = f(e, s.bars[e].o if '开盘' in x['why'] else s.bars[e].c)
     if e > j:
         o['best'] = round(max(f(y, s.bars[y].h) for y in range(j + 1, e + 1)) / buy - 1, 4)      # 当天买的当天卖不了，从第二天算
     if e + 3 < len(s.bars):
@@ -555,7 +843,9 @@ def seen(g, x):
 
 def finish(g):
     b, T = Book(g['b']), g['t']
-    if g['stage'] in ('open', 'tail'):                   # 中途结束：这天没走完，不算
+    if g['stage'] == 'live':
+        b = Book(g['b0'])
+    if g['stage'] in ('open', 'tail', 'live'):           # 中途结束：这天没走完，不算
         g['t'] = T = T - 1
         g['P'].pop()
         b.H = [h for h in b.H if h['t0'] <= T]
@@ -606,7 +896,8 @@ def finish(g):
             q[0] += 1
             q[1] = round(q[1] + x['pnl'], 5)
     g['b'] = b.dump()
-    g['r'] = dict(d0=g['ds'][0], d1=g['ds'][T], n=T, eq=b.eq, gain=b.eq[-1] - 1, plan=strict(g), top=tops(g), trades=TT, wrong=W, days=days, miss=miss,
+    g['O'] = g['F'] = []
+    g['r'] = dict(cap0=g.get('cap0'), live=g.get('live', 0), d0=g['ds'][0], d1=g['ds'][T], n=T, eq=b.eq, gain=b.eq[-1] - 1, plan=strict(g), top=tops(g), trades=TT, wrong=W, days=days, miss=miss,
                   score=dict(周期=sc(A['cyc'], 5), 仓位=sc(A['pos'], 5), 方向=sc(A['dirs'], 3), 选股=sc(A['pick'], 3), 纪律=sc(C, 3)), bad=[c for c in g['ck'] if c[2] < 1])
     g.update(done=True, stage='done', H=[])
 
@@ -698,5 +989,6 @@ def lists():
             q = W.setdefault(k, [0, 0.0])
             q[0] += v[0]
             q[1] += v[1]
-    return dict(ok=ok, run=tide.st['run'], p=tide.st['p'], err=tide.st['err'], ab=ab, wrong=W, games=len(D1),
-                rows=[dict(id=i, t=t, done=g['done'], k=g['t'], n=N, gain=g['r']['gain'] if g['done'] else Book(g['b']).total() - 1, d0=g['ds'][0], score=g['r']['score'] if g['done'] else None) for i, t, g in R[:50]])
+    lv = ok and pan.ready()
+    return dict(ok=ok, lv=lv, lrun=pan.st['run'], lp=pan.st['p'], lerr=pan.st['err'], run=tide.st['run'], p=tide.st['p'], err=tide.st['err'], ab=ab, wrong=W, games=len(D1),
+                rows=[dict(id=i, t=t, live=g.get('live', 0), done=g['done'], k=g['t'], n=N, gain=g['r']['gain'] if g['done'] else Book(g['b']).total() - 1, d0=g['ds'][0], score=g['r']['score'] if g['done'] else None) for i, t, g in R[:50]])

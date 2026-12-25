@@ -89,6 +89,21 @@ class Round:
         elif self.tf != 'd' and not cfg.get('from') and not cfg.get('sid'):
             cfg = dict(cfg)
             cfg['from'] = '20120101'
+        real = bool(cfg.get('real')) and kind == 'A' and mode == 'A' and not cfg.get('levon') and entry != 'naked'
+        if real:                                         # 真实交易规则：T+1、涨跌停、整手、真实税费
+            cfg['t1'] = cfg['ban'] = True
+        rich = float(cfg.get('bal') or (acc['bal'] if acc else 10000)) * min(1, max(.01, float(cfg.get('ratio') or 100) / 100))
+
+        def poor(s, x):                                  # 连一手都买不起
+            p = s.bars[x].c * (s.factor[x] if cfg.get('adj') == 'hfq' else 1)
+            return real and p * (200 if s.meta['id'][:5] == 'sh688' else 100) * 1.12 + 5 > rich
+
+        def pick(c):
+            for _ in range(15):
+                s, x = P.pick(kind, cond, need, c)
+                if not poor(s, x):
+                    return s, x
+            raise P.NoPick('账户的钱连一手都买不起，请先重置资金，或者关掉「真实交易规则」')
         auf = kind in 'AE' and cfg.get('auf') and not has and entry != 'yao'       # 优先抽有完整集合竞价的日子
         need = {'5': max(2, (n + 47) // 48 + 1), '60': max(2, (n + 3) // 4 + 1)}.get(self.tf, n)
         if cfg.get('date'):                              # 指定股票 + 起点
@@ -108,12 +123,12 @@ class Round:
         else:
             for k in range(6):
                 try:
-                    s, x = P.pick(kind, cond, need, dict(cfg, **{'from': AUFROM}) if auf else cfg)
+                    s, x = pick(dict(cfg, **{'from': AUFROM}) if auf else cfg)
                 except P.NoPick:
                     if not auf:
                         raise
                     auf = False
-                    s, x = P.pick(kind, cond, need, cfg)
+                    s, x = pick(cfg)
                 if self.tf == 'd' and cond not in P.OPEN:
                     break
                 if len(D.minutes_many(s.meta['id'], [s.bars[x + 1].date])[s.bars[x + 1].date] or []):
@@ -138,18 +153,20 @@ class Round:
         self.book = Book(bal, dict(call=mode == 'B', lev=lev if on else 1, short=on and (mode == 'A' or kind == 'F'), fee=fee, levfee=float(cfg.get('levfee', cfg.get('fee', 0.03))) / 100,
                                    mm=float(cfg.get('mm') or 50) / 100, frac=mode == 'B', t1=bool(cfg.get('t1')) and kind in 'A', ban=bool(cfg.get('ban')),
                                    tp=float(cfg.get('tp') or 0) / 100, sl=abs(float(cfg.get('sl') or 0)) / 100, trail=cfg.get('trail') or '',
-                                   autosell=int(cfg.get('autosell') or 0), dp=3 if kind in 'EC' or entry == 'naked' else 2, ratio=ratio))
+                                   autosell=int(cfg.get('autosell') or 0), dp=3 if kind in 'EC' or entry == 'naked' else 2, ratio=ratio, **(dict(real=True, step=100, least=200 if self.sid[:5] == 'sh688' else 0) if real else {})))
         self.i, self.sub, self.done, self.res, self.note = self.s, FULL, False, None, ''
         if cond in ('touch', 'daban'):
             self.sub = 'touch'
         self.book.price = self._bar(self.i)[0][3]
+        if real and self.book.maxopen() < 1:
+            raise P.NoPick('账户的钱连一手都买不起，请换一只便宜的，或者关掉「真实交易规则」')
         if mode == 'A' and kind in 'FI' and bal * self.book.cfg['lev'] < self.book.price * 10:
             self.book.cfg['step'] = .01                  # 点位上万的指数、期货，本金连一份都买不起，改成可以买零点几份
         self._lim()
         if cond == 'zuot':
             self.book.t = self.i
-            q = int(self.book.maxopen() * min(.9, max(.1, float(cfg.get('pos') or 50) / 100)))
-            if q < 1:
+            q = self.book.floor(self.book.maxopen() * min(.9, max(.1, float(cfg.get('pos') or 50) / 100)))
+            if q < max(1, self.book.cfg['least']):
                 raise P.NoPick('账户的钱不够买这只股票的底仓，请再点一次')
             self.book.open(1, q)
             self.book.fills[-1]['why'] = '开局底仓'
@@ -310,6 +327,21 @@ class Round:
         m = D.sides(self.sid, self.dates[y]) if k is not None else []
         return [sum(z[0] for z in m[:k]), sum(z[1] for z in m[:k])] if m else None
 
+    def ticks(self, y):
+        """分笔成交：到眼前这一分钟为止最近的 40 笔 [[时分, 展示价, 手, 0 主动买 1 主动卖 2 不明]]；没有是 None。"""
+        if self.kind not in 'AEC' or self.tf in ('5', '60') or not 0 <= y <= self.i:
+            return None
+        k = 240 if y < self.i or self.sub == FULL else self._tk(y) if self.sub == 'touch' else self.sub
+        if not k:
+            return [] if k == 0 else None
+        f, out = self.rows[y]['k'], []
+        for m, p, v, a in reversed(D.ticks(self.sid, self.dates[y])):
+            if m < k:
+                out.append([m, D.rnd(p * f, self.dp), v, a])
+                if len(out) == 40:
+                    break
+        return out[::-1] or None
+
     def _decay(self, t):
         """筹码的历史换手衰减系数 = 1 / (1 - 十大流通股东占流通股比例)；从公告那天起才用。[[第几根, 系数, 合计持股, 流通A股]]"""
         if t is None:
@@ -416,6 +448,7 @@ class Round:
     def _lim(self):
         l = self.rows[self.i]['l'] or [None, None]
         self.book.up, self.book.down = l
+        self.book.cfg['tax'] = .0005 if self.dates[self.i] >= 20230828 else .001
 
     # ---------- 推进 ----------
     @property
@@ -767,7 +800,7 @@ class Round:
         v = dict(idx=self.cfg.get('idx') or 'sh000001', id=self.id, mode=self.mode, entry=self.entry, title=self.title, kind=self.kind, tf=self.tf, dp=self.dp, s=self.s, i=self.i, n=self.n, left=self.left, sub=self.sub, over=self.over,
                  a=a, bars=[self.bar(y, kn) for y in range(a, last + 1)], rows=last + 1, book=self.book.view(), secs=round(time.time() - self.t0), done=self.done,
                  naked=self.entry == 'naked' and not self.done, idle=r2(self.idle), total=r2(self.total), call=self.call, canbuy=self.canbuy, lim=self.rows[self.i]['l'],
-                 cfg={k: self.cfg.get(k) for k in ('back', 'skip', 'simple', 'samekey', 'openstep', 't1', 'ban', 'layers', 'autoback', 'thought', 'autoflat', 'quick', 'pushmode', 'speed', 'autojump', 'bydays', 'touch', 'levon', 'levels', 'trail', 'lev', 'tp', 'sl', 'pflat', 'phold', 'fee')})
+                 cfg={k: self.cfg.get(k) for k in ('back', 'skip', 'simple', 'samekey', 'openstep', 't1', 'ban', 'layers', 'autoback', 'thought', 'autoflat', 'quick', 'pushmode', 'speed', 'autojump', 'bydays', 'touch', 'levon', 'levels', 'trail', 'lev', 'tp', 'sl', 'pflat', 'phold', 'fee', 'real')})
         try:
             v['co'] = self._facts(last)
         except Exception:                                # 资料读不出来不能影响训练
