@@ -2,7 +2,7 @@
 (function (G) {
 'use strict';
 const Q = G.GQ, { $, $$, esc, num, day, api } = Q, T = Q.tl, { wrap, hd } = T;
-const TH = [['light', '浅灰', '#f4f5fb', '#fff', '#3558d4'], ['dark', '深黑', '#101317', '#191d23', '#4a86c0'], ['navy', '墨蓝', '#0b1524', '#122036', '#4b8fe0'], ['paper', '米黄', '#f1eadb', '#fbf7ed', '#7a5a2f'], ['green', '护眼', '#e2ecdf', '#f3f8f1', '#2f6b4f'], ['rose', '玫瑰', '#f8eef0', '#fff', '#b23a5e']];
+const TH = Q.TH;
 // 抽题标准：[键, 名称, 单位, 默认值]，单位是 % 的存小数
 const RN = [['涨跌段'], ['leg', '一段上涨或下跌，至少', '%', .2], ['fish', '抄底、逃顶，离最高最低点', '%', .2], ['涨停和强势股'], ['first', '首板：之前多少天没有涨停', '天', 10], ['hot_high', '强势股：创多少天新高', '天', 60], ['hot_ups', '强势股：至少几次涨停', '次', 2], ['hot_days', '强势股：在最近多少天里', '天', 20], ['demon', '妖股：至少几连板', '板', 4], ['demon_days', '妖股：在多少天里', '天', 10], ['touchp', '涨停当天买得进的机会', '%', .8], ['难度：开局后上涨的机会'], ['easy', '简单', '%', .75], ['normal', '普通', '%', .5], ['hard', '困难', '%', .3], ['hell', '地狱', '%', .1], ['期货'], ['idle', '20 天日均成交少于多少手，算不活跃', '手', 10000]];
 const KG = [['交易和推进', k => /^(buy|sell|short|cover|step2?|min|dayend|auto|back|finish|next|panel|cancel|gear)$/.test(k)], ['速度和仓位', k => /^(sp\d|p\d+)$/.test(k)], ['看图', k => !/^(per_|lay_|dr_)/.test(k)], ['切换周期', k => /^per_/.test(k)], ['图表布局', k => /^lay_/.test(k)], ['画线工具', k => /^dr_/.test(k)]];
@@ -14,8 +14,8 @@ Q.R.me = el => {
   const set = (k, v) => { S.pref[k] = v; Q.apply(); Q.save(); };
   const V = {
     look() {
-      const P = { zoom: String(S.zoom), ct: S.o.ct, btnop: String(S.pref.btnop || 1) }, th = () => { $('#th', box).innerHTML = TH.map(([k, n, a, b, c]) => '<button data-th="' + k + '" class="' + (S.theme === k ? 'on' : '') + '" aria-pressed="' + (S.theme === k) + '"><i style="background:' + a + '"><u style="background:' + b + '"><s style="background:' + c + '"></s></u></i>' + n + '</button>').join(''); };
-      box.innerHTML = '<div class="card"><h3>主题</h3><div class="ths" id="th"></div></div>' + card('显示', '', 'p1'); th();
+      const P = { zoom: String(S.zoom), ct: S.o.ct, btnop: String(S.pref.btnop || 1) }, th = () => { $('#th', box).innerHTML = [0, 1].map(d => '<p class="thh">' + (d ? '深色' : '浅色') + '</p><div class="ths">' + TH.filter(t => t[5] === d).map(([k, n, a, b, c]) => '<button data-th="' + k + '" class="' + (S.theme === k ? 'on' : '') + '" aria-pressed="' + (S.theme === k) + '"><i style="background:' + a + '"><u style="background:' + b + '"><s style="background:' + c + '"></s></u></i>' + n + '</button>').join('') + '</div>').join(''); };
+      box.innerHTML = '<div class="card"><h3>主题</h3><div id="th"></div></div>' + card('显示', '', 'p1'); th();
       Q.form($('#p1', box), [{ k: 'zoom', n: '界面大小', t: 'seg', o: [['0.9', '小'], ['1', '标准'], ['1.1', '大'], ['1.25', '特大']] }, { k: 'ct', n: '图表配色', t: 'sel', o: [['', '跟随主题'], ...Object.entries(G.CH.CT).map(([k, v]) => [k, v.n])] }, { k: 'btnop', n: '买卖按钮深浅', s: '调淡一点，不容易被按钮分心', t: 'seg', o: [['0.25', '很淡'], ['0.5', '淡'], ['0.75', '稍淡'], ['1', '正常']] }], P, k => { if (k === 'zoom') S.zoom = +P.zoom; else if (k === 'ct') S.o.ct = P.ct; else S.pref.btnop = P.btnop; Q.apply(); Q.save(); });
       V.on = e => { const b = e.target.closest('[data-th]'); if (b) { S.theme = b.dataset.th; Q.reveal(e, () => { Q.apply(); th(); }); Q.save(); } };
     },

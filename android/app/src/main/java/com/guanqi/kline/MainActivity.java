@@ -124,6 +124,14 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() { if (web != null) { root.removeView(web); web.destroy(); web = null; } super.onDestroy(); }
 
     class Bridge {
+        /** 状态栏、导航栏跟着主题变色；深色主题用浅色图标。 */
+        @JavascriptInterface public void bar(String color, boolean dark) {
+            final int c; try { c = Color.parseColor(color); } catch (IllegalArgumentException e) { return; }
+            runOnUiThread(() -> {
+                Window w = getWindow(); View d = w.getDecorView(); w.setStatusBarColor(c); w.setNavigationBarColor(c); d.setBackgroundColor(c); if (web != null && web.getParent() instanceof View) ((View) web.getParent()).setBackgroundColor(c);
+                int f = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR, v = d.getSystemUiVisibility(); d.setSystemUiVisibility(dark ? v & ~f : v | f);
+            });
+        }
         /** 现在的网络是不是经过 VPN。 */
         @JavascriptInterface public boolean vpn() {
             try {

@@ -53,7 +53,7 @@ T.calc = (k, d, p) => {
 // 把图上的一组K线整理成公式要的数据：量按手，额按复权口径
 T.ctx = (g, st) => {
   const kd = st.kind, n = g.n, u = kd === 'A' || kd === 'E' || kd === 'I' ? 100 : kd === 'C' ? 10 : 1, tp = i => (g.h[i] + g.l[i] + g.c[i]) / 3, F = kd === 'F', raw = i => !F && g.a[i] || g.v[i] * tp(i), adj = i => !F && g.ak && g.ak[i] || g.v[i] * tp(i), L = st.bars[g.i1[n - 1]] || [];
-  const d = { u, o: g.o, h: g.h, l: g.l, c: g.c, n, kind: kd, v: g.v.map(x => x / u), a: null, oi: F ? g.a : null, dark: st.o && st.o.ct && !['white', 'paper', 'eye'].includes(st.o.ct), md: 10 ** -(st.dp === undefined ? 2 : st.dp), per: g.min ? g.per || 0 : { d: 5, w: 6, M: 7, q: 10, y: 11, r: st.tf === '5' ? 1 : st.tf === '60' ? 4 : 5 }[g.pk] || 9 };
+  const d = { u, o: g.o, h: g.h, l: g.l, c: g.c, n, kind: kd, v: g.v.map(x => x / u), a: null, oi: F ? g.a : null, dark: st.o && st.o.ct && (G.CH.CT[st.o.ct] || {}).on !== '#fff', md: 10 ** -(st.dp === undefined ? 2 : st.dp), per: g.min ? g.per || 0 : { d: 5, w: 6, M: 7, q: 10, y: 11, r: st.tf === '5' ? 1 : st.tf === '60' ? 4 : 5 }[g.pk] || 9 };
   d.raw = g.a.map((_, i) => raw(i)); d.adj = g.a.map((_, i) => adj(i)); d.a = d.raw;
   // 流通股本由换手率倒推，只在变化明显时才换
   if (g.min) { let q = 0; for (let i = st.bars.length - 1; i >= 0 && !q; i--) if (st.bars[i][6] > .3) q = st.bars[i][4] / st.bars[i][6] * 100; if (q) { d.cap = g.v.map(() => q); d.t = g.v.map(v => v / q * 100); } else d.t = g.t; }
