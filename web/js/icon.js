@@ -92,4 +92,21 @@ addEventListener('click', e => { const b = e.target.closest && e.target.closest(
 addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('.btn.p,.act,.pgo,.qm,.hub button,.qk button,.mode,.bk button'); if (!b || b.disabled || Q.calm() || e.button) return; const r = b.getBoundingClientRect(), z = +getComputedStyle(document.body).zoom || 1, d = Math.hypot(r.width, r.height) * 2 / z, i = document.createElement('span'), w = document.createElement('span'); w.className = 'rpw'; i.className = 'rp'; i.style.cssText = 'width:' + d + 'px;height:' + d + 'px;left:' + ((e.clientX - r.left) / z - d / 2) + 'px;top:' + ((e.clientY - r.top) / z - d / 2) + 'px'; w.append(i); b.append(w); setTimeout(() => w.remove(), 520); }, true);
 // 换主题：新颜色从点的地方一圈圈铺开
 Q.reveal = (e, fn) => { if (!document.startViewTransition || Q.calm() || document.hidden) return fn(); const x = e.clientX || innerWidth / 2, y = e.clientY || innerHeight / 2, R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)), t = document.startViewTransition(fn); t.ready.then(() => document.documentElement.animate({ clipPath: ['circle(0 at ' + x + 'px ' + y + 'px)', 'circle(' + R + 'px at ' + x + 'px ' + y + 'px)'] }, { duration: 420, easing: 'cubic-bezier(.3,.7,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => { }); };
+// 程序文件改过就自动换新：样式直接替换；脚本改了，等下次切换页面时重新打开。安卓包里的文件不会变，不用查
+if (!/Android/.test(navigator.userAgent)) {
+  const hash = t => { let h = t.length; for (let i = 0; i < t.length; i++) h = h * 31 + t.charCodeAt(i) | 0; return h; };
+  let base, last = 0, stale = false, busy = false;
+  const look = async () => { const o = {}; await Promise.all(['./', ...[...document.querySelectorAll('script[src],link[rel=stylesheet]')].map(x => (x.src || x.href).split('?')[0])].map(async u => { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw 0; o[u] = hash(await r.text()); })); return o; };
+  const check = async nav => {
+    if (stale && nav && !document.querySelector('.dlg')) return location.reload();
+    if (busy || document.hidden || Date.now() - last < 8000) return; busy = true; last = Date.now();
+    try {
+      const o = await look(); if (!base) { base = o; return; }
+      const d = Object.keys(o).filter(u => o[u] !== base[u]); if (!d.length) return; base = o;
+      if (d.every(u => /\.css$/.test(u))) { const a = document.querySelector('link[rel=stylesheet]'), n = a.cloneNode(); n.href = d[0] + '?' + Date.now(); n.onload = () => a.remove(); n.onerror = () => n.remove(); a.after(n); }
+      else { stale = true; if (nav && !document.querySelector('.dlg')) location.reload(); }
+    } catch (e) { } finally { busy = false; }
+  };
+  addEventListener('load', () => setTimeout(() => check(), 1500)); addEventListener('hashchange', () => check(true)); addEventListener('focus', () => check()); document.addEventListener('visibilitychange', () => check());
+}
 })(window);
