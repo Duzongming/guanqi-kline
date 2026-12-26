@@ -121,6 +121,17 @@ class T(unittest.TestCase):
         old = b.dump(); old['cfg'] = {k: v for k, v in old['cfg'].items() if k != 'step'}       # 旧存档没有这一项
         self.assertEqual(Book.load(old).view()['step'], 1)
 
+    def test_move(self):
+        """改价：钱不够时少挂，方向不对时原单不动，止损能往上提。"""
+        b = A(step=100); b.price = 10.0; b.place('limit', 1, 9.5, 1000); i = b.orders[0]['id']
+        b.move(i, 9.99); self.assertEqual((b.orders[0]['price'], b.orders[0]['qty'], len(b.orders)), (9.99, 1000, 1))
+        for p in (10, 11, 0):
+            self.assertRaises(Reject, b.move, i, p)
+        self.assertEqual(b.orders[0]['price'], 9.99); self.assertRaises(Reject, b.move, 99, 9)
+        b.cancel(i); b.open(1, 500); b.protect('sl', 9.0); b.protect('tp', 11.0); s, t = b.orders
+        b.move(s['id'], 9.6); b.move(t['id'], 10.5); self.assertEqual((s['price'], t['price']), (9.6, 10.5))
+        self.assertRaises(Reject, b.move, s['id'], 10.1); self.assertRaises(Reject, b.move, t['id'], 9.9)
+
     def test_roundtrip_dump(self):
         b = A(); b.price = 5; b.open(1, 10); self.assertEqual(Book.load(b.dump()).view(), b.view())
 

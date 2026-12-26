@@ -693,8 +693,10 @@ class Round:
                     done += 1
             if not done:
                 raise Reject('请输入有效的触发价格或幅度')
+        elif act == 'move':
+            b.move(int(a['oid']), a['price'])
         elif act == 'cancel':
-            b.cancel(a.get('id'), a.get('type'))
+            b.cancel(a.get('oid'), a.get('type'))
         else:
             raise Reject('不认识的操作')
         self.save()

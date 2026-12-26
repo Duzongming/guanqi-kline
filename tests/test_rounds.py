@@ -112,6 +112,17 @@ class T(unittest.TestCase):
         A['step'](dict(id=v['id'], unit='bar', k=1))
         self.assertFalse([f for f in r.book.fills if f['t'] == i])
 
+    def test_cancel_one(self):
+        """撤单、改价带的是单子的编号，不能和这一局的编号混在一起。"""
+        v = A['new'](dict(mode='A', entry='random', cfg=dict(kind='A', n=20), acc=self.acc['id'])) if hasattr(self, 'acc') else A['new'](dict(mode='A', entry='random', cfg=dict(kind='A', n=20)))
+        p = v['book']['price']
+        for k in (.95, .9):
+            v = A['order'](dict(id=v['id'], act='place', type='limit', side=1, price=round(p * k, 2), qty=100))
+        a, b = v['book']['orders']
+        v = A['order'](dict(id=v['id'], act='move', oid=a['id'], price=round(p * .93, 2))); self.assertEqual(v['book']['orders'][0]['price'], round(p * .93, 2))
+        v = A['order'](dict(id=v['id'], act='cancel', oid=a['id'])); self.assertEqual([o['id'] for o in v['book']['orders']], [b['id']])
+        v = A['order'](dict(id=v['id'], act='cancel')); self.assertEqual(v['book']['orders'], [])
+
     def test_intrabar_blind(self):
         """5 分钟 / 1 小时：当天中途的市值不能是收盘市值，大盘只给到前一天。"""
         for tf in ('5', '60'):

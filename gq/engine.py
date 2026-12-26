@@ -320,6 +320,33 @@ class Book:
             o['gap'] = abs(self.price - price) if self.cfg['trail'] == 'diff' else abs(self.price - price) / self.price
         self.orders.append(o)
 
+    def move(self, oid, price):
+        """改价：在图上拖动挂单线。规则和重新挂一张一样，改不成时原来的单子不动。"""
+        o = next((o for o in self.orders if o['id'] == oid), None)
+        if not o:
+            raise Reject('这张单子已经成交或撤掉了')
+        p = round(float(price), self.cfg['dp'])
+        if not p > 0:
+            raise Reject('请输入有效的价格')
+        if o['open']:
+            hi = o['type'] == 'up' or o['type'] == 'limit' and o['side'] < 0
+            if (p <= self.price) if hi else (p >= self.price):
+                raise Reject('%s价格必须%s最新价 %g' % (self.NAMES[o['type']], '高于' if hi else '低于', self.price))
+            i = self.orders.index(o)
+            self.orders.pop(i)                           # 先放开自己冻结的钱再算能挂多少
+            q = min(o['qty'], self.maxopen(p))
+            self.orders.insert(i, o)
+            if q <= 0:
+                raise Reject('可用资金不够挂到这个价')
+            o['qty'] = q
+        else:
+            s = 1 if self.q > 0 else -1
+            if (p - self.price) * s <= 0 if o['type'] == 'tp' else (self.price - p) * s <= 0:
+                raise Reject('%s价格必须%s最新价 %g' % (self.NAMES[o['type']], '高于' if (o['type'] == 'tp') == (s > 0) else '低于', self.price))
+            if o.get('gap'):
+                o['gap'] = abs(self.price - p) if self.cfg['trail'] == 'diff' else abs(self.price - p) / self.price
+        o['price'] = p
+
     def cancel(self, oid=None, typ=None):
         for o in [o for o in self.orders if (oid is None or o['id'] == oid) and (typ is None or o['type'] == typ)]:
             self._drop(o, '全部撤销' if oid is None else '主动撤销')
@@ -408,7 +435,7 @@ class Book:
             net = (self.price - self.avg) * self.q - self.ofee
         return dict(equity=r2(self.equity), avail=r2(self.avail), q=self.q, avg=self.avg, price=self.price, value=r2(q * self.price), pnl=r2(net),
                     pnlrate=net / pay if pay else 0, realized=r2(-(self.cur['fee'] if self.cur else 0)), margin=r2(pay), keep=self.equity / pay if pay else 0,
-                    liq=L, closable=self.closable, hold=self.hold, frozen=self.frozen, held=r2(self.held), maxopen=self.maxopen(), step=self.cfg.get('step', 1), winrate=len(w) / len(self.cycles) if self.cycles else 0,
+                    liq=L, closable=self.closable, hold=self.hold, frozen=self.frozen, held=r2(self.held), maxopen=self.maxopen(), step=self.cfg.get('step', 1), least=self.cfg.get('least', 0), ban=self.cfg['ban'], winrate=len(w) / len(self.cycles) if self.cycles else 0,
                     profit=r2(self.equity - self.start - self.added), rate=self.equity / (self.start + self.added) - 1 if self.start else 0, cost=self.cost, layer=self.layer, added=r2(self.added), orders=self.orders,
                     fills=self.fills[::-1][:200], cycles=self.cycles, curve=self.curve, start=self.start, lev=self.cfg['lev'], short=self.cfg['short'],
                     t0=self.cur['t0'] if self.cur else None, liqd=self.liq)
