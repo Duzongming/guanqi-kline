@@ -358,6 +358,14 @@ def sealof(a):
     return dict(v=seal.one(*k) if k else None)
 
 
+@api('closeof')
+def closeof(a):
+    """某天的收盘集合竞价。训练里只给已经走完的那天。"""
+    if a.get('sid'):
+        return dict(v=D.closing(a['sid'], I(a, 'date')) if a['sid'] in D.universe() else [])
+    return dict(v=rnd(a).closing(I(a, 'i')))
+
+
 @api('topup')
 def topup(a):
     r = rnd(a)

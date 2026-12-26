@@ -320,6 +320,13 @@ class Round:
             self.au[y] = [[x, D.rnd(p * q['k'], self.dp + (1 if self.kind == 'I' else 0)), *v] for x, p, *v in a]
         return self.au[y]
 
+    def closing(self, y):
+        """收盘竞价：只给已经走完的那天。"""
+        if self.tf in ('5', '60') or not 0 <= y <= self.i or y == self.i and self.sub != FULL:
+            return None
+        q = self.rows[y]
+        return [[t, D.rnd(p * q['k'], self.dp), *v] for t, p, *v in D.closing(self.sid, self.dates[y])]
+
     def sides(self, y):
         if self.kind not in 'AEC' or self.tf in ('5', '60') or not 0 <= y <= self.i:
             return None

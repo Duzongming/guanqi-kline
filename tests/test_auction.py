@@ -49,6 +49,16 @@ class T(unittest.TestCase):
         with mock.patch.object(S, 'rnd', lambda a: r), mock.patch.object(D, 'auction_vols', lambda i, ds: {d: d * 10 for d in ds}):
             self.assertEqual(S.aucvol(dict(id=1, ys=[0, 2, 3, -1]))['v'], [10, 30, None, None])
 
+    def test_closing_no_future(self):
+        """收盘竞价：当天没走到收盘不给。"""
+        from gq import rounds as R
+        r = mock.Mock(kind='A', tf='d', i=1, sub=239, dp=2, dates=[1, 2, 3], sid='x', rows=[dict(k=2)] * 3)
+        with mock.patch.object(D, 'closing', lambda i, d: [[0.15, 5.0, 100, -200]]):
+            f = lambda y: R.Round.closing(r, y)
+            self.assertEqual([f(0), f(1), f(2), f(-1)], [[[0.15, 10.0, 100, -200]], None, None, None])
+            r.sub = R.FULL
+            self.assertEqual(f(1), [[0.15, 10.0, 100, -200]])
+
     def test_sides_no_future(self):
         from gq import rounds as R
         day = [[1, 2]] * 240

@@ -1067,6 +1067,26 @@ def book(i, date):
     return [z for z in tdx.auction_book({'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], i[2:], date) if 555 <= z[0] <= 565 and z[2] > 0]
 
 
+def closing(i, date):
+    """收盘集合竞价 [[从 14:57 起第几分钟, 价, 匹配量(股), 未匹配量(股)]]，2025-07-22 以后才有；没有是 []，断网抛 OSError。"""
+    if universe()[i]['kind'] not in 'AE' or not 20250722 <= date < _bj():
+        return []
+    k = 'cw_%s_%s' % (i, str(date)[:6])
+    mo = _mem.get(('m', k))
+    if mo is None:
+        mo = _remember(('m', k), cget(k) or {})
+    if str(date) not in mo:
+        try:
+            bk = tdx.auction_book({'sz': 0, 'sh': 1, 'bj': 2}[i[:2]], i[2:], date)
+        except struct.error:
+            return []
+        r = [[round(z[0] - 897 + z[1] / 60, 3), z[2], z[3] * 100, z[4] * 100] for z in bk if 897 <= z[0] <= 900 and z[2] > 0]
+        with _mlock:
+            mo[str(date)] = r
+            cput(k, dict(mo))
+    return mo[str(date)]
+
+
 def auc_final(i, date):
     """A 股 9:25 那笔成交 (价, 量(股))，没有是 None。"""
     return next(((z[1] / 100, z[2] * 100) for z in reversed(_auticks(i, date)) if z[2] > 0), None)

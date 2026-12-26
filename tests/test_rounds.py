@@ -114,7 +114,7 @@ class T(unittest.TestCase):
 
     def test_cancel_one(self):
         """撤单、改价带的是单子的编号，不能和这一局的编号混在一起。"""
-        v = A['new'](dict(mode='A', entry='random', cfg=dict(kind='A', n=20), acc=self.acc['id'])) if hasattr(self, 'acc') else A['new'](dict(mode='A', entry='random', cfg=dict(kind='A', n=20)))
+        v = A['new'](dict(mode='A', entry='random', cfg=dict(bal=1000000, kind='A', n=20), acc=self.acc['id'])) if hasattr(self, 'acc') else A['new'](dict(mode='A', entry='random', cfg=dict(kind='A', n=20)))
         p = v['book']['price']
         for k in (.95, .9):
             v = A['order'](dict(id=v['id'], act='place', type='limit', side=1, price=round(p * k, 2), qty=100))
