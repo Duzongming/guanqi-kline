@@ -17,7 +17,7 @@ Q.R.me = el => {
       const P = { zoom: String(S.zoom), ct: S.o.ct, btnop: String(S.pref.btnop || 1) }, th = () => { $('#th', box).innerHTML = TH.map(([k, n, a, b, c]) => '<button data-th="' + k + '" class="' + (S.theme === k ? 'on' : '') + '" aria-pressed="' + (S.theme === k) + '"><i style="background:' + a + '"><u style="background:' + b + '"><s style="background:' + c + '"></s></u></i>' + n + '</button>').join(''); };
       box.innerHTML = '<div class="card"><h3>主题</h3><div class="ths" id="th"></div></div>' + card('显示', '', 'p1'); th();
       Q.form($('#p1', box), [{ k: 'zoom', n: '界面大小', t: 'seg', o: [['0.9', '小'], ['1', '标准'], ['1.1', '大'], ['1.25', '特大']] }, { k: 'ct', n: '图表配色', t: 'sel', o: [['', '跟随主题'], ...Object.entries(G.CH.CT).map(([k, v]) => [k, v.n])] }, { k: 'btnop', n: '买卖按钮深浅', s: '调淡一点，不容易被按钮分心', t: 'seg', o: [['0.25', '很淡'], ['0.5', '淡'], ['0.75', '稍淡'], ['1', '正常']] }], P, k => { if (k === 'zoom') S.zoom = +P.zoom; else if (k === 'ct') S.o.ct = P.ct; else S.pref.btnop = P.btnop; Q.apply(); Q.save(); });
-      V.on = e => { const b = e.target.closest('[data-th]'); if (b) { S.theme = b.dataset.th; Q.apply(); Q.save(); th(); } };
+      V.on = e => { const b = e.target.closest('[data-th]'); if (b) { S.theme = b.dataset.th; Q.reveal(e, () => { Q.apply(); th(); }); Q.save(); } };
     },
     train() {
       const P = { spA: S.pref.spA || .2, spB: String(S.pref.spB || 1), autofin: S.pref.autofin, lhb: S.pref.lhb || 'pop', quizlimit: S.quizlimit, durt: S.pref.durt || 'k', exp: String(S.pref.exp || 1) }, U = { pre: S.pref.pre || 800, allpre: !!S.pref.allpre, defn: S.pref.defn || '', nolim: !!S.pref.nolim, diff: S.pref.diff || '', nost: S.pref.nost !== false, noidle: S.pref.noidle !== false, auf: S.pref.auf !== false };
