@@ -1,5 +1,5 @@
 """席位标签：只用当时已经揭晓的记录；改过名的席位连得上；外号能改、不提前出现。"""
-import os, random, tempfile, unittest
+import os, random, sys, tempfile, unittest
 from unittest import mock
 from gq import engine, follow, lhb, seat
 
@@ -27,7 +27,7 @@ def made(n=420, seed=5):
 
 class T(unittest.TestCase):
     def setUp(self):
-        self.t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.t = tempfile.TemporaryDirectory(**({'ignore_cleanup_errors': True} if sys.version_info > (3, 10) else {}))
         self.p = [mock.patch.object(seat, 'PATH', os.path.join(self.t.name, 's.db')), mock.patch.object(seat, 'NICK', os.path.join(self.t.name, 'n.json')), mock.patch.object(seat, '_c', [None]),
                   mock.patch.object(seat, '_prof', {}), mock.patch.object(seat, '_nk', [None, 0])]
         [p.start() for p in self.p]

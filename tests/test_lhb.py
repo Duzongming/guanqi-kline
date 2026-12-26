@@ -1,5 +1,5 @@
 """龙虎榜：没收盘看不到当天的榜，也不能带出以后才知道的东西。"""
-import json, os, tempfile, unittest
+import json, os, sys, tempfile, unittest
 from unittest import mock
 from gq import data as D, lhb, rounds, server
 
@@ -10,7 +10,7 @@ def bang(t, d, why, b=300, s=100):
 
 class T(unittest.TestCase):
     def setUp(self):
-        self.t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.t = tempfile.TemporaryDirectory(**({'ignore_cleanup_errors': True} if sys.version_info > (3, 10) else {}))
         self.p = [mock.patch.object(lhb, 'PATH', os.path.join(self.t.name, 'l.db')), mock.patch.object(lhb, '_c', [None]), mock.patch.object(lhb, '_mem', {}), mock.patch.object(lhb, 'out', lambda: 20241231)]
         [p.start() for p in self.p]
 

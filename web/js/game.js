@@ -166,7 +166,7 @@ const waiting = d => '<div class="empty">' + (d.err && !d.run ? '没整理成：
 const tip1 = r => { const t = r.sheet.tip, q = t && t.f; return '<details class="tp1 tpg' + (q ? t.g : 1) + '"><summary><b>情绪' + r.cyc.c + '</b>' + (q ? '<span>' + (r.d === r.last ? '明天' : '第二天') + ['偏积极', '一般', '谨慎', '风险大'][t.g] + '，仓位最多 ' + p0(t.cap) + '</span>' : '') + '<i>为什么</i></summary>'; };
 // 盘中回放：这天的风口是怎么一分钟一分钟走出来的，只看不买
 async function windLive(el, d) {
-  let kill = null, dead = false, tm = 0; const box = b => { el.innerHTML = wrap(hd('盘中回放　' + day(d), '一分钟一分钟看这天的风口怎么走出来。只看不买，要下单去短线实战选「盘中实盘」', '<a class="btn s" href="#/wind/' + d + '">看收盘结果</a>') + b); };
+  let kill = null, dead = false, tm = 0; const box = b => { el.innerHTML = wrap(hd('盘中回放 <span style="white-space:nowrap">' + day(d) + '</span>', '一分钟一分钟看这天的风口怎么走出来。只看不买，要下单去短线实战选「盘中实盘」', '<a class="btn s" href="#/wind/' + d + '">看收盘结果</a>') + b); };
   const load = async () => { let r; try { r = await api('wind', { act: 'live', d: +d, m: 0 }, 1); } catch (e) { if (!dead) box('<div class="card"><div class="empty">' + esc(e.message) + '</div></div>'); return; } if (dead) return; if (r.wait) { box('<div class="card"><div class="empty">' + (r.err ? '没整理成：' + esc(r.err) : '正在整理每天的盘中异动名单，只有第一次要等两分钟左右　' + Math.round((r.p || 0) * 100) + '%') + '</div></div>'); tm = setTimeout(load, 2000); return; }
     box('<div id="wpn"></div>'); kill = Q.pan($('#wpn', el), { r, d: +d, get: q => { const m = q.op === 'seek' ? q.m : q.op === 'tick' ? Math.min(240, q.m + q.k) : q.m; return api('wind', { act: 'live', d: +d, m, frm: q.op === 'seek' ? -1 : q.m, i: q.n }); } }); };
   box('<div class="card"><div class="empty"><span class="spin"></span><p>正在取这天的分时，要几秒</p></div></div>'); load();

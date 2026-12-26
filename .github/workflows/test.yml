@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
         python: ['3.9', '3.12']
         exclude: [{ os: ubuntu-latest, python: '3.9' }]   # 新的 Ubuntu 上没有 3.9
     runs-on: ${{ matrix.os }}

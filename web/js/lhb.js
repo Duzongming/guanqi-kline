@@ -43,11 +43,14 @@ function panel(host, st, g, when, foot) {
 // 训练台、个股页、复盘
 Q.lhb = (host, st, g, h) => {
   const V = h.V, mode = () => Q.S.pref.lhb || 'pop', ok = () => mode() !== 'off' && 'AC'.includes(V().kind); let n = 0, busy = false, wait = 0, gen = 0, pin = null, shut = null, pubd = '', said = 0; st.lh = {};
-  const when = i => { const v = V(), d = v.i - i, b = st.bars[i]; return h.pub() || v.name ? Q.day(b && b[18]) : d <= 0 ? '今天收盘后公布' : d === 1 && v.tf !== '5' && v.tf !== '60' ? '前一天收盘后公布' : '图上圆点那天'; };
-  const P = panel(host, st, g, when, () => h.quiet() || mode() !== 'pop' ? '' : '<button data-lq title="以后只在图上标点，点了才看。设置里可以改回来">不再自动弹</button>');
+  const when = i => { const v = V(), d = v.i - i, b = st.bars[i]; return h.pub() || v.name ? Q.day(b && b[18]) : d <= 0 ? '今天收盘后公布' : d === 1 && v.tf !== '5' && v.tf !== '60' ? '前一天收盘后公布' : i === st.s ? '起始日' : i > st.s ? '第' + (i - st.s) + '根' : (i - st.s) + '根'; };
+  const P = panel(host, st, g, when, () => h.quiet() || mode() !== 'pop' || innerWidth < 821 ? '' : '<button data-lq title="以后只在图上标点，点了才看。设置里可以改回来">不再自动弹</button>');
+  // 手机：收成一个按钮，点一下展开整张榜。分时在看哪天就是哪天的，否则是最近收盘的那天
+  const phone = () => innerWidth < 821, pb = document.createElement('button'); pb.className = 'fbt lbt'; pb.hidden = true; host.append(pb); let pk = null; pb.onclick = () => { pin = pk; draw(); };
+  const pill = () => { const v = V(), day = st.fsday === null || st.fsday === undefined ? null : st.fsday, k = day === null ? n - 1 : day, L = st.lh[k]; pk = k; if (!phone() || h.dead() || !ok() || P.k !== null || !L) { pb.hidden = true; return; } const t = (k === (day === null ? v.i : day) ? '' : '前一天') + '龙虎榜 ▾'; if (pb.textContent !== t) pb.textContent = t; pb.hidden = false; const c = g.cells.find(c => c.cf.per === 'fs' && c.W && c.fbp); if (c) { pb.style.left = c.el.offsetLeft + c.fbp.l + (c.fbp.s ? 64 : 0) + 'px'; pb.style.top = c.el.offsetTop + c.fbp.t + 'px'; pb.style.bottom = ''; } else { pb.style.left = '6px'; pb.style.top = ''; pb.style.bottom = '24px'; } }; { const f = g.onpos; g.onpos = () => { f(); if (!g.cells.some(c => c.cf.per === 'fs')) pill(); }; g.onfs = pill; }
   P.x = k => { shut = k; pin = null; }; P.pin = k => { pin = k; }; P.quit = () => { Q.S.pref.lhb = 'dot'; Q.save(); pin = null; P.hide(); Q.toast('以后只在图上标点，点圆点看榜'); };
   // 训练中：最后收盘的那根有榜就弹；正在自动走，或屏幕窄，只弹一行
-  const draw = () => { if (h.dead()) return; if (pin !== null && st.lh[pin]) return P.show(pin, false); const k = n - 1; if (mode() !== 'pop' || h.quiet() || k < 0 || k === shut || !st.lh[k]) return P.hide(); P.show(k, h.slim()); };
+  const draw = () => { if (h.dead()) return; if (pin !== null && st.lh[pin]) return P.show(pin, false); if (phone()) { P.hide(); return pill(); } const k = n - 1; if (mode() !== 'pop' || h.quiet() || k < 0 || k === shut || !st.lh[k]) return P.hide(); P.show(k, h.slim()); };
   const shutn = () => { const v = V(); return h.pub() || v.sub === h.FULL ? st.bars.length : st.bars.length - 1; };
   const up = async () => {
     if (h.dead() || !ok()) { if (!ok()) { st.lh = {}; n = 0; P.hide(); } return; } const c = shutn();

@@ -1,8 +1,18 @@
 """SQLite 存储：账户、训练记录、逐笔、笔记类、进行中的局。"""
-import os, json, sqlite3, threading, time
+import os, sys, json, sqlite3, tempfile, threading, time
 from .data import HOME
 
-PATH = os.environ.get('GQ_DB') or os.path.join(HOME, 'data', 'guanqi.db')
+
+
+def _testing():
+    """是不是在跑测试：不管用哪种方式跑，测试都不许碰真的记录。"""
+    m = sys.modules.get('__main__')
+    s = getattr(getattr(m, '__spec__', None), 'name', '') or ''
+    f = os.path.abspath(getattr(m, '__file__', '') or '')
+    return s.split('.')[0] in ('unittest', 'pytest') or os.path.basename(os.path.dirname(f)) == 'tests'
+
+
+PATH = os.environ.get('GQ_DB') or (os.path.join(tempfile.mkdtemp(), 't.db') if _testing() else os.path.join(HOME, 'data', 'guanqi.db'))
 _l = threading.RLock()
 _c = None
 
