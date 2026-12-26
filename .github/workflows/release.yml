@@ -1,4 +1,4 @@
-# 推送 v 开头的标签就打包 Windows 和 macOS 版，放进同名的发布草稿；安卓包要签名，在本机打好再传（见 docs/打包.md）
+# 推送 v 开头的标签就打包 Windows 和 macOS 版，放进同名的发布草稿；安卓包见 android.yml
 name: 打包
 on:
   push: { tags: ['v*'] }

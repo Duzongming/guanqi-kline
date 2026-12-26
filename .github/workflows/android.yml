@@ -1,0 +1,55 @@
+# 打安卓包。签名放在仓库的加密设置里：ANDROID_JKS（密钥文件的 base64）、ANDROID_PW（密码），见 docs/打包.md
+# 推 v 开头的标签：打正式包放进发布草稿。手动运行，或推 apk/ 开头的分支：打包后在运行页面下载
+name: 安卓包
+on:
+  push: { tags: ['v*'], branches: ['apk/**'] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { PYTHONUTF8: '1', GQ_NOFIND: '1' }
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - name: 准备 gradle 8.13
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/g.zip" https://services.gradle.org/distributions/gradle-8.13-bin.zip
+          echo "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  $RUNNER_TEMP/g.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/g.zip" -d "$RUNNER_TEMP"
+          echo "V=$(python -c "import re;print(re.search(r\"VERSION = '(.+?)'\",open('desktop.py',encoding='utf-8').read())[1])")" >> "$GITHUB_ENV"
+      - name: 放好签名
+        env: { JKS: '${{ secrets.ANDROID_JKS }}', PW: '${{ secrets.ANDROID_PW }}' }
+        run: |
+          if [ -z "$JKS" ] || [ -z "$PW" ]; then echo "::warning::还没设置签名，这次只检查能不能打包，不留下安装包"; exit 0; fi
+          umask 077
+          printf %s "$JKS" | base64 -d > android/guanqi.jks || { echo "::error::ANDROID_JKS 不完整，请重新复制粘贴"; exit 1; }
+          printf 'pw=%s\n' "$PW" > android/key.properties
+          keytool -list -keystore android/guanqi.jks -storepass:env PW -alias guanqi > /dev/null 2>&1 || { echo "::error::密钥或密码不对，请重新粘贴 ANDROID_JKS 和 ANDROID_PW"; exit 1; }
+          echo "SIGNED=1" >> "$GITHUB_ENV"
+      - name: 打包
+        run: GRADLE="$RUNNER_TEMP/gradle-8.13/bin/gradle" bash android/build.sh
+      - name: 删掉签名文件
+        if: always()
+        run: rm -f android/guanqi.jks android/key.properties
+      - name: 核对签名和旧版一致
+        if: env.SIGNED == '1'
+        run: |
+          F="DuanxianDaochang-$V-android.apk"; mv android/app/build/outputs/apk/release/app-release.apk "$F"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$F" | tee c.txt
+          grep -q 6ce38020fea5c1450177b4a14c7c890fa985edfe25c7588a733f0cf6f8f43d97 c.txt || { echo "::error::签名和旧版不一样，装不上，不发布"; exit 1; }
+          sha256sum "$F"
+      - uses: actions/upload-artifact@v5
+        if: env.SIGNED == '1'
+        with: { name: android, path: 'DuanxianDaochang-*-android.apk', if-no-files-found: error }
+      - name: 放进发布草稿
+        if: env.SIGNED == '1' && github.ref_type == 'tag'
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "短线道场 $GITHUB_REF_NAME" --notes "" || true
+          gh release upload "$GITHUB_REF_NAME" DuanxianDaochang-*-android.apk --clobber
