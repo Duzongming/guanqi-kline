@@ -1025,6 +1025,7 @@ class H(BaseHTTPRequestHandler):
 
 class S(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 64                              # 默认只排 5 个，电脑忙时同时要十几个文件会有被拒的
     allow_reuse_address = os.name != 'nt'                # 安卓上重开程序时端口还没完全释放也能用
 
 
