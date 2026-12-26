@@ -25,8 +25,8 @@ def _slim(r):
 
 
 def add(name, x):
-    if x.get('app') != '观棋K线' or not isinstance(x.get('rounds'), list):
-        raise Reject('不是观棋K线导出的文件')
+    if x.get('app') not in ('短线道场', '观棋K线') or not isinstance(x.get('rounds'), list):
+        raise Reject('不是短线道场导出的文件')
     out = []
     for r in x['rounds']:
         try:

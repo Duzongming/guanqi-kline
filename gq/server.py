@@ -645,14 +645,14 @@ def rankreset(a):
 @api('export')
 def export(a):
     i = I(a, 'acc')
-    return dict(app='观棋K线', v=1, rounds=db.q('select * from rounds where acc=?', i), cycles=db.q('select * from cycles where acc=?', i))
+    return dict(app='短线道场', v=1, rounds=db.q('select * from rounds where acc=?', i), cycles=db.q('select * from cycles where acc=?', i))
 
 
 @api('import')
 def imp(a):
     d, i = a.get('data') or {}, I(a, 'acc')
-    if d.get('app') != '观棋K线':
-        raise Reject('不是观棋K线导出的文件')
+    if d.get('app') not in ('短线道场', '观棋K线'):
+        raise Reject('不是短线道场导出的文件')
     mp = {}
     cr = [c for c in ('mode,entry,title,sid,name,t,secs,eq0,pnl,rate,section,n,opens,closes,wins,fees,hold,plan,fav,note,counted,data'.split(','))]
     cc = 't,pnl,fee,rate,side,days,fav,note,data'.split(',')
@@ -1041,7 +1041,7 @@ def job(limit=900):
     import socket
     with socket.socket() as k:
         if k.connect_ex(('127.0.0.1', PORT)) == 0:
-            print('观棋K线开着，它自己会到点下载')
+            print('短线道场开着，它自己会到点下载')
             return 0
     db.con()
     fetch.start()
@@ -1068,14 +1068,14 @@ def main():
         s = S(('127.0.0.1', PORT), H)
     except OSError:
         _open()
-        print('端口 %d 已被占用，观棋K线可能已经在运行：http://127.0.0.1:%d/' % (PORT, PORT))
+        print('端口 %d 已被占用，短线道场可能已经在运行：http://127.0.0.1:%d/' % (PORT, PORT))
         return 1
     fetch.start()
     if fetch.st['ok']:
         threading.Thread(target=D.universe, daemon=True).start()
     auc.start()
     _open()
-    print('观棋K线已启动：http://127.0.0.1:%d/  （关闭这个窗口就会停止）' % PORT)
+    print('短线道场已启动：http://127.0.0.1:%d/  （关闭这个窗口就会停止）' % PORT)
     try:
         s.serve_forever()
     except KeyboardInterrupt:

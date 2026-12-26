@@ -6,7 +6,7 @@ const sg = (v, d) => (v > 0 ? '+' : '') + num(v, d), pr = v => v === null || v =
 const modes = m => Q.seg('mode', [['A', 'A 规则'], ['B', 'B 规则']], m), short = Q.short = t => t.replace(/训练$/, '') || t;
 
 // 导出、导入一个账户的全部记录（设置页也用）
-Q.expo = async a => { const d = await api('export', { acc: a.id }), u = document.createElement('a'), n = new Date(); u.href = URL.createObjectURL(new Blob([JSON.stringify(d)])); u.download = '观棋K线-' + a.name + '-' + n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0') + '.json'; u.click(); };
+Q.expo = async a => { const d = await api('export', { acc: a.id }), u = document.createElement('a'), n = new Date(); u.href = URL.createObjectURL(new Blob([JSON.stringify(d)])); u.download = '短线道场-' + a.name + '-' + n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0') + '.json'; u.click(); };
 Q.impo = a => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = async () => { let d; try { d = JSON.parse(await i.files[0].text()); } catch (e) { return toast('文件读不出来', 1); } const r = await api('import', { acc: a.id, data: d }); toast('导入 ' + r.n + ' 场（不影响资金）'); Q.render(); }; i.click(); };
 
 // ---- 历史 ----

@@ -1,7 +1,7 @@
 """电脑窗口版入口（Windows / macOS 安装包用）：后台启动本机服务，用系统自带的网页组件开一个窗口，关窗就退出。"""
 import json, os, sys, threading, time, urllib.request
 
-VERSION = '1.3.0'
+VERSION = '1.4.0'
 
 
 def home():
@@ -16,7 +16,7 @@ def home():
 
 
 def alive(port):
-    """这个端口上是不是观棋K线。"""
+    """这个端口上是不是短线道场。"""
     try:
         o = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         return json.loads(o.open('http://127.0.0.1:%d/ping' % port, timeout=2).read()).get('app') == 'guanqi'
@@ -31,7 +31,7 @@ def main():
     job = '--job' in sys.argv                                         # 计划任务叫起来的：不开窗口，取完就退出
     if sys.stdout is None or getattr(sys, 'frozen', False):           # 窗口程序没有控制台，日志写文件，每次启动重写
         sys.stdout = sys.stderr = open(os.path.join(h, '自动下载日志.txt' if job else '运行日志.txt'), 'a' if job else 'w', encoding='utf-8', buffering=1)
-    print('观棋K线', VERSION, sys.platform, time.strftime('%Y-%m-%d %H:%M:%S') if job else '')
+    print('短线道场', VERSION, sys.platform, time.strftime('%Y-%m-%d %H:%M:%S') if job else '')
     if job:
         from gq import server
         return server.job()
@@ -51,7 +51,7 @@ def main():
     import webview
     webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = True
     kw = dict(url=url) if ok else dict(html='<meta charset="utf-8"><p style="font:16px sans-serif;padding:40px">启动没有成功：端口 %d 被别的程序占用。关掉那个程序后重新打开。</p>' % port)
-    webview.create_window('观棋K线', width=1360, height=860, min_size=(420, 600), text_select=True, **kw)
+    webview.create_window('短线道场', width=1360, height=860, min_size=(420, 600), text_select=True, **kw)
     webview.start(private_mode=False, storage_path=os.path.join(h, 'webview'))
     return 0
 

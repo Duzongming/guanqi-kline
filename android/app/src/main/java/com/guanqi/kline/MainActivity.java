@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         root = new FrameLayout(this); setContentView(root);
         load = new LinearLayout(this); load.setOrientation(LinearLayout.VERTICAL); load.setGravity(Gravity.CENTER); load.setPadding(80, 0, 80, 0);
-        TextView t = new TextView(this); t.setText("观棋K线"); t.setTextSize(26); t.setTextColor(0xFF1A2233); t.setGravity(Gravity.CENTER);
+        TextView t = new TextView(this); t.setText("短线道场"); t.setTextSize(26); t.setTextColor(0xFF1A2233); t.setGravity(Gravity.CENTER);
         text = new TextView(this); text.setTextSize(15); text.setTextColor(0xFF5A6478); text.setGravity(Gravity.CENTER); text.setPadding(0, 40, 0, 30);
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); bar.setMax(1000);
         retry = new Button(this); retry.setText("重试"); retry.setVisibility(View.GONE); retry.setOnClickListener(v -> begin());

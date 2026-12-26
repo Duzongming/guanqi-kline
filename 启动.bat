@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-title 观棋K线
+title 短线道场
 set "PY="
 py -3 -c "import sys;sys.exit(sys.version_info[1] in range(9))" >nul 2>nul
 if not errorlevel 1 set "PY=py -3"

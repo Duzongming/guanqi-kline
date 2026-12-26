@@ -6,8 +6,8 @@ ICON = os.path.join(R, 'packaging', 'icon.png')
 a = Analysis([os.path.join(R, 'desktop.py')], pathex=[R], datas=[(os.path.join(R, 'web'), 'web'), (os.path.join(R, 'gq', 'brain.json'), 'gq'), (os.path.join(R, 'LICENSE'), '.')],
              excludes=['tkinter', 'PIL', 'numpy', 'test', 'unittest'])
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='GuanqiKline' if sys.platform == 'darwin' else '观棋K线', console=False, icon=ICON, upx=False)
-col = COLLECT(exe, a.binaries, a.datas, name='观棋K线', upx=False)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='DuanxianDaochang' if sys.platform == 'darwin' else '短线道场', console=False, icon=ICON, upx=False)
+col = COLLECT(exe, a.binaries, a.datas, name='短线道场', upx=False)
 if sys.platform == 'darwin':
-    app = BUNDLE(col, name='观棋K线.app', icon=ICON, bundle_identifier='io.github.duzongming.guanqi-kline', version=V,
-                 info_plist=dict(CFBundleDisplayName='观棋K线', NSHighResolutionCapable=True, LSMinimumSystemVersion='11.0', NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True)))
+    app = BUNDLE(col, name='短线道场.app', icon=ICON, bundle_identifier='io.github.duzongming.guanqi-kline', version=V,
+                 info_plist=dict(CFBundleDisplayName='短线道场', NSHighResolutionCapable=True, LSMinimumSystemVersion='11.0', NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True)))

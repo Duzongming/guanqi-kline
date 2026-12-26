@@ -15,7 +15,7 @@ public class Fetch extends Service {
 
     @Override public int onStartCommand(Intent i, int f, int id) {
         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(new NotificationChannel("auto", "自动下载行情", NotificationManager.IMPORTANCE_LOW));
-        Notification n = new Notification.Builder(this, "auto").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("观棋K线").setContentText("正在下载当天的行情")
+        Notification n = new Notification.Builder(this, "auto").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("短线道场").setContentText("正在下载当天的行情")
             .setContentIntent(PendingIntent.getActivity(this, 2, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC); else startForeground(1, n);
         if (busy) return START_NOT_STICKY;

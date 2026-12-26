@@ -1,5 +1,11 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="3.5" android:pathData="M42,31v46M66,34v42"/>
-    <path android:fillColor="#E8B04A" android:pathData="M34.500,42h15v23h-15z"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M54.500,55a11.500,11.500 0,1 1,23 0a11.500,11.500 0,1 1,-23 0"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="768" android:viewportHeight="768">
+    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.86" android:scaleY="0.86" android:translateX="128" android:translateY="128">
+        <path android:pathData="M108,100h296a12,12 0,0 1,12 12v0a12,12 0,0 1,-12 12h-296a12,12 0,0 1,-12 -12v-0a12,12 0,0 1,12 -12z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="96" android:startY="112" android:endX="416" android:endY="112"><item android:offset="0" android:color="#FFFFB02E"/><item android:offset="0.5" android:color="#FFFFE39A"/><item android:offset="1" android:color="#FFFFB02E"/></gradient></aapt:attr></path>
+        <path android:fillColor="#E6EBFA" android:pathData="M150,246h0a9,9 0,0 1,9 9v146a9,9 0,0 1,-9 9h-0a9,9 0,0 1,-9 -9v-146a9,9 0,0 1,9 -9z"/>
+        <path android:fillColor="#E6EBFA" android:pathData="M130,282h40a14,14 0,0 1,14 14v60a14,14 0,0 1,-14 14h-40a14,14 0,0 1,-14 -14v-60a14,14 0,0 1,14 -14z"/>
+        <path android:fillColor="#E6EBFA" android:pathData="M244,220h0a9,9 0,0 1,9 9v148a9,9 0,0 1,-9 9h-0a9,9 0,0 1,-9 -9v-148a9,9 0,0 1,9 -9z"/>
+        <path android:fillColor="#E6EBFA" android:pathData="M224,256h40a14,14 0,0 1,14 14v64a14,14 0,0 1,-14 14h-40a14,14 0,0 1,-14 -14v-64a14,14 0,0 1,14 -14z"/>
+        <path android:fillColor="#F0303F" android:pathData="M350,348h0a9,9 0,0 1,9 9v38a9,9 0,0 1,-9 9h-0a9,9 0,0 1,-9 -9v-38a9,9 0,0 1,9 -9z"/>
+        <path android:pathData="M320,132h60a16,16 0,0 1,16 16v194a16,16 0,0 1,-16 16h-60a16,16 0,0 1,-16 -16v-194a16,16 0,0 1,16 -16z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="350" android:startY="132" android:endX="350" android:endY="358"><item android:offset="0" android:color="#FFFF6A52"/><item android:offset="1" android:color="#FFE0203A"/></gradient></aapt:attr></path>
+    </group>
 </vector>

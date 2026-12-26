@@ -28,30 +28,30 @@ jobs:
       - name: Windows 自检并压缩
         if: runner.os == 'Windows'
         run: |
-          GQ_HOME="$RUNNER_TEMP/h" "dist/观棋K线/观棋K线.exe" --check
-          cp "设置自动下载.ps1" "dist/观棋K线/"
-          cd dist && 7z a -tzip "../GuanqiKline-$V-${{ matrix.name }}.zip" "观棋K线" > /dev/null
+          GQ_HOME="$RUNNER_TEMP/h" "dist/短线道场/短线道场.exe" --check
+          cp "设置自动下载.ps1" "dist/短线道场/"
+          cd dist && 7z a -tzip "../DuanxianDaochang-$V-${{ matrix.name }}.zip" "短线道场" > /dev/null
       - name: macOS 自检、开窗截图、做 dmg
         if: runner.os == 'macOS'
         run: |
-          A="dist/观棋K线.app"
-          GQ_HOME="$RUNNER_TEMP/h" "$A/Contents/MacOS/GuanqiKline" --check
+          A="dist/短线道场.app"
+          GQ_HOME="$RUNNER_TEMP/h" "$A/Contents/MacOS/DuanxianDaochang" --check
           open "$A"; sleep 25
           curl -sf http://127.0.0.1:8720/ping
           screencapture -x mac.png || true
-          pkill GuanqiKline || true
+          pkill DuanxianDaochang || true
           mkdir dmg && cp -R "$A" dmg/ && ln -s /Applications dmg/Applications
-          for i in 1 2 3; do hdiutil create -volname "观棋K线" -srcfolder dmg -ov -format UDZO "GuanqiKline-$V-${{ matrix.name }}.dmg" && break; sleep 5; done
+          for i in 1 2 3; do hdiutil create -volname "短线道场" -srcfolder dmg -ov -format UDZO "DuanxianDaochang-$V-${{ matrix.name }}.dmg" && break; sleep 5; done
       - uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.name }}
           path: |
-            GuanqiKline-*
+            DuanxianDaochang-*
             mac.png
           if-no-files-found: error
       - name: 放进发布草稿
         if: github.ref_type == 'tag'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "观棋K线 $GITHUB_REF_NAME" --notes "" || true
-          gh release upload "$GITHUB_REF_NAME" GuanqiKline-* --clobber
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "短线道场 $GITHUB_REF_NAME" --notes "" || true
+          gh release upload "$GITHUB_REF_NAME" DuanxianDaochang-* --clobber

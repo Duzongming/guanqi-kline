@@ -1,10 +1,12 @@
 <div align="center">
 
-<img src="packaging/icon.png" width="96" alt="观棋K线">
+<img src="packaging/icon.png" width="96" alt="短线道场">
 
-# 观棋K线
+# 短线道场
 
-**用真实历史行情练盘感的 K 线训练软件。免费、开源、数据只存在自己设备上。**
+**用真实历史行情练短线的 K 线训练软件。免费、开源、数据只存在自己设备上。**
+
+<sub>原名「观棋K线」，1.4.0 起改名，旧版可以直接覆盖升级</sub>
 
 [![自检](https://github.com/Duzongming/guanqi-kline/actions/workflows/test.yml/badge.svg)](https://github.com/Duzongming/guanqi-kline/actions/workflows/test.yml)
 [![最新版本](https://img.shields.io/github/v/release/Duzongming/guanqi-kline?label=%E4%B8%8B%E8%BD%BD)](https://github.com/Duzongming/guanqi-kline/releases/latest)
@@ -100,10 +102,10 @@
 
 | 系统 | 文件 | 安装 |
 |---|---|---|
-| Windows 10 / 11 | `GuanqiKline-版本-windows-x64.zip` | **先解压**，再双击里面的 `观棋K线.exe` |
-| Mac（M 系列芯片） | `GuanqiKline-版本-macos-arm64.dmg` | 打开后拖进「应用程序」 |
-| Mac（Intel 芯片） | `GuanqiKline-版本-macos-x64.dmg` | 同上 |
-| 安卓 8 以上 | `GuanqiKline-版本-android.apk` | 点开安装，提示「未知来源」时选允许 |
+| Windows 10 / 11 | `DuanxianDaochang-版本-windows-x64.zip` | **先解压**，再双击里面的 `短线道场.exe` |
+| Mac（M 系列芯片） | `DuanxianDaochang-版本-macos-arm64.dmg` | 打开后拖进「应用程序」 |
+| Mac（Intel 芯片） | `DuanxianDaochang-版本-macos-x64.dmg` | 同上 |
+| 安卓 8 以上 | `DuanxianDaochang-版本-android.apk` | 点开安装，提示「未知来源」时选允许 |
 
 从旧版升级直接覆盖，战绩会保留。
 
