@@ -104,7 +104,7 @@ class Round:
                 if not poor(s, x):
                     return s, x
             raise P.NoPick('账户的钱连一手都买不起，请先重置资金，或者关掉「真实交易规则」')
-        auf = kind in 'AE' and cfg.get('auf') and not has and entry != 'yao'       # 优先抽有完整集合竞价的日子
+        auf = kind in 'AE' and cfg.get('auf') and not has       # 优先抽有完整集合竞价的日子
         need = {'5': max(2, (n + 47) // 48 + 1), '60': max(2, (n + 3) // 4 + 1)}.get(self.tf, n)
         if cfg.get('date'):                              # 指定股票 + 起点
             m = D.universe().get(cfg.get('sid'))
