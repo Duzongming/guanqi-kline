@@ -24,8 +24,11 @@ jobs:
           unzip -q "$RUNNER_TEMP/g.zip" -d "$RUNNER_TEMP"
           echo "V=$(python -c "import re;print(re.search(r\"VERSION = '(.+?)'\",open('desktop.py',encoding='utf-8').read())[1])")" >> "$GITHUB_ENV"
       - name: 放好签名
-        env: { JKS: '${{ secrets.ANDROID_JKS }}', PW: '${{ secrets.ANDROID_PW }}' }
+        env: { JKS: '${{ secrets.ANDROID_JKS }}', PW: '${{ secrets.ANDROID_PW }}', VAR: "${{ vars.ANDROID_JKS != '' || vars.ANDROID_PW != '' }}" }
         run: |
+          [ -n "$JKS" ] || echo "::warning::没有读到 ANDROID_JKS"
+          [ -n "$PW" ] || echo "::warning::没有读到 ANDROID_PW"
+          [ "$VAR" = false ] || echo "::warning::签名填到 Variables 里了，请删掉，改填到 Secrets"
           if [ -z "$JKS" ] || [ -z "$PW" ]; then echo "::warning::还没设置签名，这次只检查能不能打包，不留下安装包"; exit 0; fi
           umask 077
           printf %s "$JKS" | base64 -d > android/guanqi.jks || { echo "::error::ANDROID_JKS 不完整，请重新复制粘贴"; exit 1; }
