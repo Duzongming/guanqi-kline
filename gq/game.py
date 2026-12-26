@@ -15,7 +15,7 @@ _l = threading.RLock()
 def at(i, d):
     """(Series, 第几根)；那天没有行情（停牌）是 (Series, None)"""
     s = D.series(i)
-    x = bisect.bisect_left(s.bars, d, key=lambda b: b.date)
+    x = bisect.bisect_left([b.date for b in s.bars], d)
     return s, x if x < len(s.bars) and s.bars[x].date == d else None
 
 
@@ -89,7 +89,7 @@ def follow(p):
         s, w = D.series(p['sid'], False), int(str(p.get('when') or '')[:10].replace('-', ''))
     except Exception:
         return dict(state='no')
-    x = bisect.bisect_left(s.bars, w, key=lambda b: b.date)
+    x = bisect.bisect_left([b.date for b in s.bars], w)
     now, day = time.localtime(), int(time.strftime('%Y%m%d'))
     if x >= len(s.bars) or s.bars[x].date == day and now.tm_hour * 60 + now.tm_min < 905:
         from . import auc
@@ -556,7 +556,7 @@ def screen(g, b, y, frm, sel=None):
 def quote_px(i, d):
     """停牌的按最近一次收盘价"""
     s = D.series(i)
-    return s.bars[max(0, bisect.bisect_right(s.bars, d, key=lambda b: b.date) - 1)].c
+    return s.bars[max(0, bisect.bisect_right([b.date for b in s.bars], d) - 1)].c
 
 
 def total0(g):
@@ -908,7 +908,7 @@ def spot(gid, n):
     i = who(g, n)
     d = g['ds'][g['t'] if g['stage'] in ('plan', 'done') else g['t'] - 1]   # 没收盘的那天不给
     s = D.series(i)
-    return g, i, d, bisect.bisect_right(s.bars, d, key=lambda b: b.date) - 1
+    return g, i, d, bisect.bisect_right([b.date for b in s.bars], d) - 1
 
 
 def chart(gid, n):

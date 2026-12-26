@@ -39,7 +39,7 @@ def gene(i, d):
     from . import pick
     s = D.series(i)
     B = s.bars
-    x = bisect.bisect_right(B, d, key=lambda b: b.date) - 1
+    x = bisect.bisect_right([b.date for b in B], d) - 1
     if x < 1:
         return None
     a = 60 if pick.listed(s) else 1                      # 新股上市头 60 天的一字板不算
@@ -49,7 +49,7 @@ def gene(i, d):
     for y in U:
         run = R.get(y - 1, 0) + 1
         R[y] = run
-    zha = sum(1 for y in range(max(a, bisect.bisect_right(B, d - 10000, key=lambda b: b.date)), x + 1) if s.limit[y] and B[y].h >= s.limit[y][0] - 1e-6 and not D.is_up(s, y))
+    zha = sum(1 for y in range(max(a, bisect.bisect_right([b.date for b in B], d - 10000)), x + 1) if s.limit[y] and B[y].h >= s.limit[y][0] - 1e-6 and not D.is_up(s, y))
     e = x
     while e in R:
         e -= 1
