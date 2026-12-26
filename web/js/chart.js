@@ -89,7 +89,7 @@ class Cell {
     const t0 = this.st.o, th = CT[t0.ct] || CT.white, C = this.c = Object.assign({}, th); if (t0.upc) C.up = t0.upc; if (t0.dnc) C.dn = t0.dnc; if (t0.swap) [C.up, C.dn] = [C.dn, C.up];
     const x = this.x2, W = this.W, H = this.H; if (!W) return; x.setTransform(this.q, 0, 0, this.q, 0, -(this.off || 0) * this.q); x.fillStyle = C.bg; x.fillRect(0, 0, W, H); this.fs = (t0.fs || 11) + (this.off ? 1 : 0); x.font = this.fs + 'px sans-serif'; x.textBaseline = 'alphabetic';
     this.aw = this.st.hide ? 14 : Math.max(46, this.fs * 5.4); this.pw = W - this.aw;
-    this.lx = 0; this.zx = null; if (this.cf.per === 'fs') return this.fsdraw(x, C);
+    this.lx = 0; this.zx = null; if (this.ab) this.ab.hidden = true; this.gp.onpos && this.gp.onpos(); if (this.cf.per === 'fs') return this.fsdraw(x, C);
     const g = this.data(); if (!g.n) { x.fillStyle = C.tx; x.textAlign = 'center'; x.fillText(this.st.minwait ? '正在取分时…' : '没有分时数据', W / 2, H / 2); this.leg.innerHTML = ''; return; }
     const I = this.off ? this.solo(this.calc()) : this.calc(), bot = 18, ns = I.sub.length, mp = ns ? (t0.mainp || (this.bare && ns === 1 && I.sub[0].ixs ? .62 : Math.max(.45, .72 - ns * .1))) : 1, mh = this.mh = this.off || Math.round((H - bot) * mp), sh = ns ? (H - bot - mh) / ns : 0; this.sh = sh;
     const chip = t0.chip && !this.off && !this.bare && !'IFHU'.includes(this.st.kind) && !g.min && this.cf.per !== 'fs' && !this.st.hide ? Math.min(150, this.pw * .22) : 0; if (chip) this.pw -= chip;
@@ -236,7 +236,7 @@ class Cell {
     if (cw) { x.fillStyle = 'rgba(120,140,170,.10)'; x.fillRect(W2, 0, cw, H - bot); x.strokeStyle = C.ax; x.beginPath(); x.moveTo(W2 + .5, 0); x.lineTo(W2 + .5, H - bot); x.stroke(); this.steps(x, C, CA, cx, Y, V[Math.min(V.length, n - 3) - 1][0]); if (cw > 58) { x.fillStyle = C.tx; x.textAlign = 'center'; x.fillText('收盘竞价', W2 + cw / 2, H - 5); } }
     this.subs = []; sub.forEach((s, j) => this.subdraw(x, s, mh + j * sh, sh, g, 0, g.n - 1, C, 0, 0));
     // 竞价量画在下面整块副图的高度上：匹配量从底往上，未匹配量从顶往下
-    if (AU.length && au) { const t = cn ? mh : mh * .6, S = { t: t + 1, b: H - bot - 1 }; this.volbox(x, C, bk ? AU.map(z => [z[0], z[3], z[4]]) : av0 ? [[10, av0, q.open - pre]] : [], 0, au, ax, 10, S, !bk && av0, st); if (cw) this.volbox(x, C, CA.map(z => [z[0], z[2], z[3]]), W2, cw, cx, 3, S); }
+    if (AU.length && au) { const t = cn ? mh : mh * .6, S = { t: t + 1, b: H - bot - 1 }; this.volbox(x, C, bk ? AU.map(z => [z[0], z[3], z[4]]) : av0 ? [[10, av0, q.open - pre]] : [], 0, au, ax, 10, S, !bk && av0, st); if (!bk && !an && !this.zs && au > 90 && S.b - S.t > 60 && this.gp.onfull && this.gp.onfull(1)) { if (!this.ab) { this.ab = $('button', 'abt', this.el); this.ab.textContent = '换一局看完整竞价'; this.ab.onclick = () => this.gp.onfull(); } this.ab.hidden = false; this.ab.style.top = S.t + 26 + 'px'; this.ab.style.maxWidth = au - 12 + 'px'; } if (cw) this.volbox(x, C, CA.map(z => [z[0], z[2], z[3]]), W2, cw, cx, 3, S); }
     x.strokeStyle = C.ax; x.beginPath(); x.moveTo(0, H - bot + .5); x.lineTo(this.W, H - bot + .5); x.moveTo(W + .5, 0); x.lineTo(W + .5, H - bot); x.stroke();
     if (g.n && k === st.cur) { const l0 = o.last; o.last = false; try { this.hlines(x, C, o, g, 0); } finally { o.last = l0; } }
     // 十字线；鼠标在竞价段里就读竞价
