@@ -11,9 +11,10 @@
 3. 改完跑自检：
 
 ```bash
-python -W ignore -m unittest tests.test_engine tests.test_net tests.test_auc tests.test_http tests.test_auction tests.test_decay tests.test_fetch tests.test_tdx tests.test_upd tests.test_brain tests.test_tdxsync
-node tests/test_ind.js && node tests/test_myfx.js && node tests/test_peri.js && node tests/test_date.js && node tests/test_mine.js
+bash tools/check.sh
 ```
+
+没有通达信也想看界面：`python tools/demo.py` 造一份假行情，打开办法写在 `tools/demo.py` 开头。
 
 下面这些要有行情（先启动一次程序取好），要联网，约两分钟：
 

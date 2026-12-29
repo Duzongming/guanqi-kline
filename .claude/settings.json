@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "matcher": "startup", "hooks": [{ "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/tools/cloud.sh\"", "timeout": 120 }] }
+    ]
+  }
+}

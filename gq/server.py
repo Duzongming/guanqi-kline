@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, seat, follow, wave, game, gene, hope, live, pan, seal, wind, tide, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, seat, follow, wave, game, gene, hope, live, pan, seal, wind, tide, node, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -882,6 +882,15 @@ def sig(a):
     upd.auto()
     u = upd.go()
     return dict(signals.get(a.get('date')), upd={k: u[k] for k in ('run', 'p', 'err', 'last')})
+
+
+@api('node')
+def nodes(a):
+    if a.get('act') == 'retry':
+        node.retry()
+    upd.auto()
+    u = upd.go()
+    return dict(node.get(a.get('date')), upd={k: u[k] for k in ('run', 'p', 'err', 'last')})
 
 
 # ---- 练习册 ----

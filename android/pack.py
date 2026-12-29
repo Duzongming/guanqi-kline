@@ -3,7 +3,7 @@
 import os, sys, json, lzma, io, zipfile, struct, sqlite3, time, shutil
 import concurrent.futures as cf
 H = os.path.dirname(os.path.abspath(__file__)); R = os.path.dirname(H); sys.path.insert(0, R)
-from gq import data as D, tdxind, spots
+from gq import data as D, node, tdxind, spots
 OUT = os.path.join(H, 'app', 'src', 'main', 'assets', 'pack')
 
 
@@ -61,9 +61,9 @@ def main():
     for n in ('tdxhy.cfg', 'tdxzs.cfg', 'tdxzs3.cfg'):
         small['T0002/hq_cache/' + n] = open(os.path.join(HQ, n), 'rb').read()
     t = open(os.path.join(T, 'incon.dat'), 'rb').read(); a = t.index(b'#TDXNHY'); small['incon.dat'] = t[a:t.index(b'######', a) + 6]
-    # 算好的结果：指标表、公司资料、自由流通股本、短线候选表、形态选股
-    tdxind.load(); D.profile('sh600000'); D.free_shares('sh600000'); spots.table()
-    for n in ('tdxind', 'profiles', 'freeshares', spots.KEY, 'signals2'):
+    # 算好的结果：指标表、公司资料、自由流通股本、短线候选表、形态选股、节点选股
+    node.get(); [time.sleep(1) for _ in iter(lambda: node._st['run'], False)]; tdxind.load(); D.profile('sh600000'); D.free_shares('sh600000'); spots.table()
+    for n in ('tdxind', 'profiles', 'freeshares', spots.KEY, 'signals2', node.KEY):
         p = D._cpath(n)
         if os.path.exists(p):
             small['cache/' + os.path.basename(p)] = open(p, 'rb').read()
