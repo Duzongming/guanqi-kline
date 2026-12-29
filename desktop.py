@@ -46,6 +46,12 @@ def main():
             time.sleep(.1)
     url, ok = 'http://127.0.0.1:%d/' % port, alive(port)
     if '--check' in sys.argv:                                         # 自动构建后的自检：不开窗口
+        from gq import brain, hope, node
+        try:                                                          # 三份随程序带的表，漏打进包里就算没通过
+            ok = ok and all((brain._model(), hope.model(), node.model()))
+        except OSError as e:
+            print('缺文件', e)
+            ok = False
         print('自检', ok)
         return 0 if ok else 1
     import webview
