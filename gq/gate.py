@@ -152,7 +152,9 @@ def login(code):
     if isinstance(r, dict) and r.get('error'):
         raise Reject(re.sub(r'<[^>]*>', '', str(r.get('msg') or ''))[:80] or '验证码错误或已过期，请重新获取')
     n = name_of(_cookies(h))
-    if not n and not (c == 200 and isinstance(r, dict) and r):      # 没报错也没认出账号：回的是正常结果，说明验证码是对的，只是还没有网站账号
+    # 验证码对时，网站回 {reload, goto}（网页再打开 goto 才给登录信息）或直接跳转。错的一定带 error。
+    # 所以没报错就算登录成功，不能因为没认出账号就拦住：没注册过网站的人也要能进
+    if not n and not (c == 200 and isinstance(r, dict) and r or 300 <= c < 400):
         raise Reject(busy)
     db.setkv('gate_user', dict(name=n, at=int(time.time())))
     return state()

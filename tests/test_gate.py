@@ -38,6 +38,10 @@ class Site(BaseHTTPRequestHandler):
             self.out(302, b'', [('Set-Cookie', ok), ('Location', '/x')])
         elif c == '3333':
             self.out(200, {'msg': '请绑定账号'})
+        elif c == '0cna':
+            self.out(200, {'reload': 1, 'goto': 'https://x.com/oauth/weixingzh/callback?action=login'})
+        elif c == '4444':
+            self.out(302, b'', [('Location', '/x')])
         elif c == '5555':
             self.out(500, b'<html>oops')
         else:
@@ -75,7 +79,7 @@ class T(unittest.TestCase):
             gate.login('9999')
         self.assertRaises(Reject, gate.login, '5555')
         self.assertTrue(gate.state()['login'])
-        for code, name in ((' 11 11', '小明'), ('2222', '小明'), ('3333', '')):
+        for code, name in ((' 11 11', '小明'), ('2222', '小明'), ('3333', ''), ('0cna', ''), ('4444', '')):
             gate.logout()
             s = gate.login(code)
             self.assertEqual((s['login'], s['user']), (False, name), code)
