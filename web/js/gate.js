@@ -2,7 +2,7 @@
 (function (G) {
 'use strict';
 const Q = G.GQ, { $, esc, api, toast } = Q; let box = null, st = null, last = 0;
-const copy = async t => { let ok = false; try { await navigator.clipboard.writeText(t); ok = true; } catch (e) { const i = document.createElement('textarea'); i.value = t; box.append(i); i.select(); ok = document.execCommand('copy'); i.remove(); } toast(ok ? '已复制' : '没有复制成功，请手动输入', !ok); };
+const copy = Q.copy = async t => { let ok = false; try { await navigator.clipboard.writeText(t); ok = true; } catch (e) { const i = document.createElement('textarea'); i.value = t; (box || document.body).append(i); i.select(); ok = document.execCommand('copy'); i.remove(); } toast(ok ? '已复制' : '没有复制成功，请手动输入', !ok); return ok; };
 // 门开着时，后面的页面点不到，快捷键也不起作用
 const shut = on => { for (const e of document.body.children) if (e !== box && e.id !== 'toasts' && e.tagName !== 'SCRIPT') e.inert = on; };
 addEventListener('keydown', e => { if (!box) return; e.stopImmediatePropagation(); if (!box.contains(e.target) && e.key !== 'Tab') e.preventDefault(); }, true);
@@ -44,9 +44,9 @@ document.addEventListener('visibilitychange', () => { if (st && !document.hidden
 // 设置页的一栏
 Q.gateCard = async el => {
   const s = await api('gate', {}, 1).catch(() => null); if (!s || !el.isConnected) return;
-  const draw = s => { el.innerHTML = '<div class="card"><h3>版本</h3><div class="row"><span>现在是 <b>' + esc(s.ver) + '</b></span><span class="sp"></span><button class="btn s" data-a="gck">检查更新</button></div></div>'
+  const draw = s => { el.innerHTML = '<div class="card"><h3>版本</h3><div class="row"><span>现在是 <b>' + esc(s.ver) + '</b></span><span class="sp"></span><button class="btn s" data-a="abo">关于和联系方式</button><button class="btn s" data-a="gck">检查更新</button></div></div>'
     + '<div class="card"><h3>账号</h3><div class="row"><span>' + (s.user === null ? '没有登录' : '已用公众号登录' + (s.user ? '：<b>' + esc(s.user) + '</b>' : '')) + '</span><span class="sp"></span>' + (s.user === null ? '<button class="btn s p" data-a="gin">登录</button>' : '<button class="btn s" data-a="gout">退出登录</button>') + '</div><p class="sub">训练记录、笔记和设置都存在本机，退出登录不会删。</p></div>'; }; draw(s);
-  return async e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (b.dataset.a === 'gck') { b.disabled = true; const r = await api('gate', { act: 'force' }, 1).catch(() => null); if (!el.isConnected) return; if (r) draw(r); else b.disabled = false; if (r && r.must) update(r); else toast(!r || !r.got ? '没有连上，过一会儿再试' : '已经是最新版'); }
+  return async e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (b.dataset.a === 'abo') Q.about(); else if (b.dataset.a === 'gck') { b.disabled = true; const r = await api('gate', { act: 'force' }, 1).catch(() => null); if (!el.isConnected) return; if (r) draw(r); else b.disabled = false; if (r && r.must) update(r); else toast(!r || !r.got ? '没有连上，过一会儿再试' : '已经是最新版'); }
     else if (b.dataset.a === 'gin') { await ask(); if (el.isConnected) draw(st); }
     else if (b.dataset.a === 'gout' && await Q.ask('退出登录', '再用要重新获取验证码。本机的训练记录不会删。', '退出')) { await api('gate', { act: 'logout' }); location.reload(); } };
 };

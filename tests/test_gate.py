@@ -146,6 +146,7 @@ class T(unittest.TestCase):
         p = gate.policy(json.loads(rd('release.json')))
         self.assertTrue(p)
         self.assertLessEqual(gate.ver(p['latest']), gate.ver(VERSION))
+        self.assertIn("NEWS = ['%s'" % VERSION, rd('web', 'js', 'about.js'))
         self.assertIn("versionName '%s'" % VERSION, rd('android', 'app', 'build.gradle'))
 
 
