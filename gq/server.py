@@ -48,6 +48,8 @@ def gate_(a):
         return dict(qr=gate.qr())
     if t == 'login':
         return gate.login(a.get('code'))
+    if t == 'used':
+        return gate.used()
     if t == 'logout':
         return gate.logout()
     if t in ('check', 'force'):

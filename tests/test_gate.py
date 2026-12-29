@@ -82,6 +82,8 @@ class T(unittest.TestCase):
         self.assertEqual(B['cookie'], 'PHPSESSID=s1')
         self.assertNotIn('tok', json.dumps(db.kv('gate_user')))         # 网站的令牌不留
         self.assertTrue(gate.logout()['login'])
+        self.assertFalse(gate.state()['used'])
+        self.assertTrue(server.gate_(dict(act='used'))['used'])
 
     def test_offline(self):
         gate.login('1111')

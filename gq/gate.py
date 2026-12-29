@@ -1,4 +1,4 @@
-"""进软件前的两道门：有新版本要先更新，没登录要先用公众号验证码登录。
+"""进软件前的两道门：有新版本要先更新，用过功能以后要用公众号验证码登录。
 最新版本号写在仓库根目录的 release.json，新版发布后自动改（.github/workflows/force.yml），所有人下次打开就生效，
 验证码由玄学网（公众号后面的网站）核对，这里只留一个登录名；不传训练记录，也没有任何密钥。"""
 import http.client, json, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request
@@ -95,7 +95,7 @@ def state():
     p, u, v = saved(), db.kv('gate_user'), ver(VERSION)
     up = dict(ver=p['latest'], url=p['url'].get(PLAT) or PAGE, message=p['message'], code=p['code'])
     return dict(ver=VERSION, plat=PLAT, must=not OFF and v < ver(p['latest']), up=up,
-                login=not OFF and p['login'] and not u, user=(u or {}).get('name', '') if u else None, account=p['account'])
+                login=not OFF and p['login'] and not u, used=bool(db.kv('gate_used')), user=(u or {}).get('name', '') if u else None, account=p['account'])
 
 
 # ---- 公众号登录 ----
@@ -155,6 +155,11 @@ def login(code):
     if not n and not (c == 200 and isinstance(r, dict) and r):      # 没报错也没认出账号：回的是正常结果，说明验证码是对的，只是还没有网站账号
         raise Reject(busy)
     db.setkv('gate_user', dict(name=n, at=int(time.time())))
+    return state()
+
+
+def used():
+    db.setkv('gate_used', int(time.time()))
     return state()
 
 
