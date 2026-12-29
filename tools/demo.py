@@ -1,6 +1,6 @@
 """造一份假行情，没有通达信、连不上行情服务器时也能打开每个页面：python tools/demo.py [目录]
 股票名称、代码、涨跌都是随机造的，只用来看界面和测流程，不能拿来验证选股成绩。默认放 .demo/，不进仓库。
-打开：GQ_HOME=.demo GQ_NOFIND=1 GQ_NOAUTO=1 GQ_DESK=1 python main.py"""
+打开：GQ_HOME=.demo GQ_NOFIND=1 GQ_NOAUTO=1 GQ_NOGATE=1 GQ_DESK=1 python main.py"""
 import datetime as dt, json, os, random, struct, sys, time
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, R)
 HOME = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(R, '.demo'))

@@ -22,7 +22,7 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/g.zip" https://services.gradle.org/distributions/gradle-8.13-bin.zip
           echo "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  $RUNNER_TEMP/g.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/g.zip" -d "$RUNNER_TEMP"
-          echo "V=$(python -c "import re;print(re.search(r\"VERSION = '(.+?)'\",open('desktop.py',encoding='utf-8').read())[1])")" >> "$GITHUB_ENV"
+          echo "V=$(python -c "import re;print(re.search(r\"VERSION = '(.+?)'\",open('gq/__init__.py',encoding='utf-8').read())[1])")" >> "$GITHUB_ENV"
       - name: 放好签名
         env: { JKS: '${{ secrets.ANDROID_JKS }}', PW: '${{ secrets.ANDROID_PW }}', VAR: "${{ vars.ANDROID_JKS != '' || vars.ANDROID_PW != '' }}" }
         run: |

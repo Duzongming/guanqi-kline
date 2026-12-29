@@ -1,0 +1,25 @@
+# 新版一发布，就把 release.json 改成这个版本号，旧版下次打开必须更新。
+# 用工作流自己的令牌发布的不会触发，到 Actions 页手动运行一次
+name: 强制更新
+on:
+  release: { types: [released] }
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: force
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: { GH_TOKEN: '${{ github.token }}', PYTHONUTF8: '1' }
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: main }
+      - name: 核对最新版的 4 个安装包，再改版本号
+        run: |
+          gh release view --json tagName,assets > /tmp/r.json
+          python3 tools/force.py /tmp/r.json
+          git diff --quiet && exit 0
+          git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git commit -qam "强制更新到 $(python3 -c "import json;print(json.load(open('release.json'))['latest'])")"
+          git push origin HEAD:main
+          curl -s -m 20 https://purge.jsdelivr.net/gh/Duzongming/guanqi-kline@main/release.json || true

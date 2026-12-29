@@ -24,7 +24,7 @@ jobs:
       - run: pip install -r packaging/requirements.txt
       - run: pyinstaller --noconfirm packaging/guanqi.spec
       - name: 版本号
-        run: echo "V=$(python -c "import re;print(re.search(r\"VERSION = '(.+?)'\",open('desktop.py',encoding='utf-8').read())[1])")" >> "$GITHUB_ENV"
+        run: echo "V=$(python -c "import re;print(re.search(r\"VERSION = '(.+?)'\",open('gq/__init__.py',encoding='utf-8').read())[1])")" >> "$GITHUB_ENV"
       - name: Windows 自检并压缩
         if: runner.os == 'Windows'
         run: |

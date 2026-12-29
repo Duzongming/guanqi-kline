@@ -1,0 +1,13 @@
+{
+  "n": 1,
+  "latest": "1.5.0",
+  "login": true,
+  "account": "互联网机会档案",
+  "message": "",
+  "code": "",
+  "url": {
+    "android": "https://github.com/Duzongming/guanqi-kline/releases/latest",
+    "windows": "https://github.com/Duzongming/guanqi-kline/releases/latest",
+    "mac": "https://github.com/Duzongming/guanqi-kline/releases/latest"
+  }
+}

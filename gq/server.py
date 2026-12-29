@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, seat, follow, wave, game, gene, hope, live, pan, seal, wind, tide, node, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import auc, lhb, seat, follow, wave, game, gene, hope, live, pan, seal, wind, tide, node, gate, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -39,6 +39,20 @@ def boot(a):
     return dict(app=upd.ON, desk=bool(os.environ.get('GQ_DESK')), accounts=db.q('select * from accounts order by id'), settings=db.kv('settings', {}), rules=pick.RULES, live=actives(a)['list'],
                 idx=dict(D.INDEXES), tdx=os.path.isdir(os.path.join(D.TDX, 'vipdoc')), A={k: v[:2] for k, v in rounds.A_ENTRY.items()}, B={k: [v[0], v[2]] for k, v in rounds.B_ENTRY.items()},
                 formulas=[dict(json.loads(r['data']), id=r['id']) for r in db.q("select * from items where kind='formula' order by id")])
+
+
+@api('gate')
+def gate_(a):
+    t = a.get('act')
+    if t == 'qr':
+        return dict(qr=gate.qr())
+    if t == 'login':
+        return gate.login(a.get('code'))
+    if t == 'logout':
+        return gate.logout()
+    if t in ('check', 'force'):
+        gate.refresh(every=5 if t == 'force' else 600)
+    return dict(gate.state(), got=time.time() - gate._ck[0] < 600)
 
 
 @api('setup')

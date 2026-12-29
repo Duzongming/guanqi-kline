@@ -6,7 +6,7 @@ const TH = Q.TH;
 // 抽题标准：[键, 名称, 单位, 默认值]，单位是 % 的存小数
 const RN = [['涨跌段'], ['leg', '一段上涨或下跌，至少', '%', .2], ['fish', '抄底、逃顶，离最高最低点', '%', .2], ['涨停和强势股'], ['first', '首板：之前多少天没有涨停', '天', 10], ['hot_high', '强势股：创多少天新高', '天', 60], ['hot_ups', '强势股：至少几次涨停', '次', 2], ['hot_days', '强势股：在最近多少天里', '天', 20], ['demon', '妖股：至少几连板', '板', 4], ['demon_days', '妖股：在多少天里', '天', 10], ['touchp', '涨停当天买得进的机会', '%', .8], ['难度：开局后上涨的机会'], ['easy', '简单', '%', .75], ['normal', '普通', '%', .5], ['hard', '困难', '%', .3], ['hell', '地狱', '%', .1], ['期货'], ['idle', '20 天日均成交少于多少手，算不活跃', '手', 10000]];
 const KG = [['交易和推进', k => /^(buy|sell|short|cover|step2?|min|dayend|auto|back|finish|next|panel|cancel|gear)$/.test(k)], ['速度和仓位', k => /^(sp\d|p\d+)$/.test(k)], ['看图', k => !/^(per_|lay_|dr_)/.test(k)], ['切换周期', k => /^per_/.test(k)], ['图表布局', k => /^lay_/.test(k)], ['画线工具', k => /^dr_/.test(k)]];
-const TABS = [['look', '外观'], ['train', '训练'], ['pick', '抽题标准'], ['keys', '快捷键'], ['data', '数据和账户']];
+const TABS = [['look', '外观'], ['train', '训练'], ['pick', '抽题标准'], ['keys', '快捷键'], ['data', '数据和账户'], ['ver', '版本和账号']];
 
 Q.R.me = el => {
   const S = Q.S, L = TABS; let tab = L.some(x => x[0] === S.pref.mtab) ? S.pref.mtab : 'look', wait = null, ut = 0; Q.km = Q.km || S.mode;
@@ -47,7 +47,8 @@ Q.R.me = el => {
       const nett = async () => { const p = $('#nets', box); p.innerHTML = '<p class="sub">正在检测，约 5 秒…</p>'; try { const r = await api('nettest', {}, 1), app = window.GQApp, vpn = r.tun || app && app.vpn && app.vpn(), ex = app && app.exits ? app.exits() : '';
         p.innerHTML = '<p>' + (r.ok ? '行情服务器能连上（试了 ' + r.all + ' 台，通 ' + r.ok + ' 台），可以更新日线、看分时和竞价。' : r.web ? '能上网，但行情服务器一台都连不上。' + (vpn ? '手机开着 VPN 或代理，请先关掉，或把本程序设为直连，再检测一次。' : '可能是这个网络挡住了行情端口，请在 Wi-Fi 和手机流量之间换一下再检测。') : '现在上不了网，请检查网络。') + '</p>' + (r.ok && vpn ? '<p class="sub">检测到 VPN 或代理，如果取数不稳，把本程序设为直连。</p>' : '') + '<details><summary class="sub">详细结果（反馈问题时截图）</summary><p class="sub">' + r.rows.map(z => esc(z[0] + ':' + z[1] + '　' + (typeof z[2] === 'number' ? z[2] + ' 秒' : z[2]))).join('<br>') + (ex ? '<br><br>最近几次退出：<br>' + esc(ex).replace(/\n/g, '<br>') : '') + '</p></details>'; } catch (e) { p.innerHTML = '<p class="sub">' + esc(e.message) + '</p>'; } };
       V.on = async e => { let b; if (b = e.target.closest('[data-ex]')) Q.expo(B.accounts.find(a => a.id === +b.dataset.ex)); else if (b = e.target.closest('[data-a]')) { const a = b.dataset.a; if (a === 'upd') ups('start'); else if (a === 'net') nett(); else if (a === 'sys') window.GQApp.settings(); else if (a === 'acc') Q.accDlg(); else if (a === 'imp') Q.impo(Q.acc()); else if (a === 'rs' && await Q.ask('恢复默认', '外观、图表、指标、快捷键、开局配置都恢复默认。训练记录不受影响。', '恢复')) { Q.S = Q.defaults(); await Q.saveNow(); location.reload(); } } }; V.off = () => clearTimeout(ut);
-    }
+    },
+    ver() { box.innerHTML = '<div id="gv"></div>'; const g = $('#gv', box); Q.gateCard(g).then(f => { if (tab === 'ver' && g.isConnected) V.on = f; }); }
   }; V.open = new Set();
   const show = k => { if (V.off) V.off(); V.on = V.off = null; tab = k; $$('[data-t]', el).forEach(b => { b.classList.toggle('on', b.dataset.t === k); b.setAttribute('aria-current', b.dataset.t === k); }); V[k](); }; show(tab);
   el.onclick = e => { const b = e.target.closest('[data-t]'); if (b) { set('mtab', b.dataset.t); show(b.dataset.t); } else if (V.on) V.on(e); };

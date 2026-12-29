@@ -1,7 +1,7 @@
 # pyinstaller packaging/guanqi.spec → dist/（在哪个系统上跑就打哪个系统的包）
 import os, re, sys
 R = os.path.dirname(SPECPATH)
-V = re.search(r"VERSION = '(.+?)'", open(os.path.join(R, 'desktop.py'), encoding='utf-8').read())[1]
+V = re.search(r"VERSION = '(.+?)'", open(os.path.join(R, 'gq', '__init__.py'), encoding='utf-8').read())[1]
 ICON = os.path.join(R, 'packaging', 'icon.png')
 a = Analysis([os.path.join(R, 'desktop.py')], pathex=[R], datas=[(os.path.join(R, 'web'), 'web'), (os.path.join(R, 'gq', '*.json'), 'gq'), (os.path.join(R, 'LICENSE'), '.')],
              excludes=['tkinter', 'PIL', 'numpy', 'test', 'unittest'])
