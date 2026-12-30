@@ -127,6 +127,32 @@ class T(unittest.TestCase):
             day[0] = 6
             self.assertEqual((node.get()['err'], go.called), ('', True))
 
+    def test_ice(self):
+        """高度压到 3 板以内、又跌又亏 → 冰点；同行业 3 只涨停才进名单，断掉的老龙不进；第二天不再是冰点日。"""
+        ids = ['sh600002', 'sh600003', 'sh600004']
+        S = {i: made([0] * 6 + ['u'] + [.06, 0, 0], i) for i in ids}
+        S['sh600005'] = made([0] * 6 + ['u'] + [0] * 3, 'sh600005')          # 别的行业，只有自己
+        S.update({'sh60001%02d' % k: made([0] * 5 + ['u', -.1, 0, 0, 0], 'sh60001%02d' % k) for k in range(20)})
+        with mock.patch.object(D, 'industries', lambda: {'T1': ('某业', ids)}), mock.patch.object(D, 'industry', lambda i: '某业'), mock.patch.object(D, 'universe', lambda: {i: dict(name=i) for i in S}):
+            days, R = self.run_(S)
+            a, b = R[days[276]], R[days[277]]
+            self.assertEqual((a['x']['ice'], a['x']['ik'], b['x']['ik'], b['I']), ([1, 1, 0, 1], 0, 1, []))
+            L = [node.ice(q) for q in a['I']]
+            self.assertEqual({q[0] for q in L}, set(ids) | {'sh600005'})
+            o = node.iced(L, {})
+            self.assertEqual(({q[0] for q in o}, o[0][10]), (set(ids), ['某业', 3]))
+            self.assertEqual(len(node.iced(L, {'sh600005': ['某题材', 4]})), 4)
+            c = dict(days={str(d): dict(x=z['x'], I=[node.ice(q) for q in z['I']]) for d, z in R.items()})
+            ds = sorted(c['days'], reverse=True)
+            self.assertEqual((node.cold(c, ds, str(days[276]))[0], node.cold(c, ds, str(days[276]))[2]), (0, None))     # 当天的结果不提前露出来
+            self.assertEqual((node.cold(c, ds, str(days[279]))[0], node.cold(c, ds, str(days[279]))[2]['n']), (1, 3))
+
+    def test_ice_high(self):
+        """有 4 板以上的，就算跌停多、昨天涨停的亏钱，也不是冰点。"""
+        S = dict(sh600001=made([0] * 3 + ['u'] * 4 + [0, 0], 'sh600001'), **{'sh60001%02d' % k: made([0] * 5 + ['u', -.1, 0, 0], 'sh60001%02d' % k) for k in range(20)})
+        days, R = self.run_(S)
+        self.assertEqual((R[days[276]]['x']['ice'][0], R[days[276]]['x']['ik']), (0, None))
+
     def test_rec(self):
         self.assertEqual(set(node.REC), set(node.KEYS) | {'b1', 'b2'})
         self.assertTrue(all(len(z) == 2 and len(z[0]) == 5 for z in node.REC.values()))

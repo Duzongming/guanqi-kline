@@ -6,9 +6,10 @@ import statistics as S
 import threading, time
 from . import data as D, pick
 
-KEY, KEEP, HI, WARM = 'node3', 250, 5, 120               # HI：最高标至少几板；WARM：多往前看多少天，好接上之前的断板和均值
+KEY, KEEP, HI, WARM = 'node4', 250, 5, 120               # HI：最高标至少几板；WARM：多往前看多少天，好接上之前的断板和均值
 _st, _mem, _l = dict(run=False, p=0.0, err='', bad=0), [None], threading.Lock()
 KEYS = ('t2', 'n2', 't1', 'n1', 'cy')                     # A 档二板 节点二板 A 档首板 节点首板 穿越票；l2 l1 h1（低位二板 低位首板 横盘再起）只当标签
+ICE, LED = 3, 3                                          # 冰点三板：最高不过几板才算冰点；同板块至少几只涨停才算带动
 KM = (5, 7, 20, 34, 60, 120, 233)
 # 每种 [[次数, 走成龙头%, 买得到的次数, 平均每笔%, 赚钱的占%], …]：2019～2022、2023～2026
 REC = dict(t2=[[167, 44.9, 55, .10, 35], [396, 41.7, 130, .10, 35]], n2=[[139, 20.1, 112, .35, 39], [344, 18.9, 249, 1.78, 43]], t1=[[1105, 9.3, 792, -1.06, 33], [2242, 10.0, 1588, -.21, 38]],
@@ -25,8 +26,8 @@ OPEN = dict(t2=[[[6, 0, -2.45], [25, 12.0, 1.10]], [[25, 24.0, 3.13], [50, 14.0,
 _mod = [None]
 
 
-def _one(i, s, since, warm, emit, cand):
-    """一只股票：emit(日期, 板数, 昨天板数, 当天涨幅, 跌停)；cand(日期, 行)。"""
+def _one(i, s, since, warm, emit, cand, low=None):
+    """一只股票：emit(日期, 板数, 昨天板数, 当天涨幅, 跌停, 炸板)；cand(日期, 行)；low(日期, 3 板以内的行)。"""
     B, n = s.bars, len(s.bars)
     if n < 70:
         return
@@ -53,8 +54,11 @@ def _one(i, s, since, warm, emit, cand):
             continue
         lim = .2 if big and b.date >= 20200824 else .1
         g = b.c / s.ref[x] - 1
-        if r or pr or g <= -lim + .005:
-            emit(b.date, r, pr, g, g <= -lim + .005)
+        bad = not r and bool(s.limit[x]) and b.h >= s.limit[x][0] - 1e-6      # 碰过涨停没封住
+        if r or pr or bad or g <= -lim + .005:
+            emit(b.date, r, pr, g, g <= -lim + .005, bad)
+        if low and 0 < r <= ICE and b.date >= since:
+            low(b.date, dict(row(s, u, x, r, None, lim), v1=B[x - r + 1].v / 100))
         if r == 1:
             f1 = first(B, p, u, ma, s, x) if x >= 245 and not any(u[x - 5:x]) else None
         elif not r:
@@ -127,8 +131,8 @@ def row(s, u, x, r, f, lim):
 
 
 def context(E, days):
-    """每天的盘面：逆势日的三条、最高标断板。E：{日期: [(id, 板数, 昨天板数, 涨幅, 跌停)]}"""
-    out, ups, last, top = {}, [], None, None
+    """每天的盘面：逆势日的三条、最高标断板。E：{日期: [(id, 板数, 昨天板数, 涨幅, 跌停, 炸板)]}"""
+    out, ups, dns, last, top, cold = {}, [], [], None, None, None
     for k, d in enumerate(days):
         L = E.get(d, [])
         up, pv = sum(1 for e in L if e[1]), [e[3] for e in L if e[2]]
@@ -136,6 +140,13 @@ def context(E, days):
         c = dict(up=up, dn=sum(1 for e in L if e[4]), pv=sum(pv) / len(pv) if len(pv) >= 5 else None, hot=up / (sum(w) / len(w)) if w and sum(w) else 1, hi=max((e[1] for e in L), default=0))
         c['why'] = [j for j, z in enumerate((c['pv'] is not None and c['pv'] < 0, c['dn'] >= 20, c['hot'] < .6)) if z]
         ups.append(up)
+        z, a = sum(1 for e in L if e[5]), dns[-20:]
+        c['zb'] = z / (z + up) if z + up else None
+        c['ice'] = [int(c['hi'] <= ICE), int(c['dn'] >= 20 or c['dn'] >= 10 and bool(a) and c['dn'] >= 2 * sum(a) / len(a)), int(c['zb'] is not None and c['zb'] > .5), int(c['pv'] is not None and c['pv'] < 0)]
+        dns.append(c['dn'])
+        if c['ice'][0] and sum(c['ice']) >= 3:           # 高度压到 3 板以内，另外三条至少占两条
+            cold = k
+        c['ik'] = k - cold if cold is not None else None
         m = max((e[1] for e in E.get(days[k - 1], [])), default=0) if k else 0
         if m >= HI:
             bk = [e for e in L if e[2] == m and not e[1]]
@@ -183,7 +194,7 @@ def scan(ids, get, since, days, prog=lambda x: None):
     """→ {日期: dict(x=盘面, L=[行])}。days：交易日，从早到晚。"""
     a = next((k for k, d in enumerate(days) if d >= since), len(days))
     days = days[max(0, a - WARM):]
-    E, C, ind = {}, {}, {i: c for c, (_, L) in D.industries().items() for i in L}
+    E, C, I, ind = {}, {}, {}, {i: c for c, (_, L) in D.industries().items() for i in L}
     for n, i in enumerate(ids):
         prog(n / len(ids))
         if D.EASE:
@@ -192,32 +203,60 @@ def scan(ids, get, since, days, prog=lambda x: None):
             s = get(i)
             if D.is_st(s.meta):
                 continue
-            _one(i, s, since, days[0], lambda d, *z: E.setdefault(d, []).append((i,) + z), lambda d, q: C.setdefault(d, []).append(q))
+            _one(i, s, since, days[0], lambda d, *z: E.setdefault(d, []).append((i,) + z), lambda d, q: C.setdefault(d, []).append(q), lambda d, q: I.setdefault(d, []).append(q))
         except (D.DataError, OSError, ValueError, KeyError, IndexError):
             continue
     X, out = context(E, days), {}
     for d in days:
         if d < since:
             continue
-        hi = {}
+        hi, num = {}, {}
         for e in E.get(d, []):
             c = ind.get(e[0])
             hi[c] = max(hi.get(c, 0), e[1])
+            num[c] = num.get(c, 0) + (e[1] > 0)
         L = []
         for q in C.get(d, []):
             f = q['f']
             k = keys(q, X[d], X.get(f['d']) if f and 'd' in f else None, q['r'] >= hi.get(ind.get(q['i']), 0))
             if set(k) & set(KEYS):
                 L.append(dict(q, k=k))
-        out[d] = dict(x=X[d], L=L)
+        old = X[d]['top'] and X[d]['top'][0]                 # 断掉的老龙不算新龙头
+        out[d] = dict(x=X[d], L=L, I=[dict(q, n=num[ind[q['i']]] if q['i'] in ind else 1, top=q['r'] >= hi.get(ind.get(q['i']), 0)) for q in I.get(d, []) if q['i'] != old] if X[d]['ik'] == 0 else [])
     return out
+
+
+def after(a, r2=lambda v: None if v is None else round(v, 2)):
+    return [r2(None if a[0] is None else a[0] * 100), None if a[1] is None else int(a[1]), r2(None if a[2] is None else a[2] * 100), a[3], a[4], a[5]]
+
+
+def ice(q):
+    """冰点日 3 板以内的一只 → [id, 名称, 板数, 收盘, 当日%, 同行业几只涨停, 是不是行业里最高, 首板成交几手, 流通市值亿, 后来的事]"""
+    return [q['i'], D.universe()[q['i']]['name'], q['r'], q['c'], round(q['g'] * 100, 2), q['n'], int(q['top']), int(q['v1']), None if q['cap'] is None else round(q['cap'], 1), after(q['aft'])]
+
+
+def iced(L, T):
+    """挑出带动板块的：同行业或同题材至少 LED 只涨停，自己是行业里最高的。→ 每行后面加 [板块名, 几只]"""
+    o = []
+    for q in L:
+        t = T.get(q[0])
+        n = [t[0], t[1]] if t and t[1] >= q[5] else [D.industry(q[0]), q[5]]
+        if n[1] >= LED and q[6]:
+            o.append(q + [n])
+    return sorted(o, key=lambda q: (-q[2], -q[10][1], q[8] or 1e9))
+
+
+def cold(c, ds, d):
+    """看的那天以前的冰点日，次日怎么样：[冰点几天, 高开 5% 以上的, 全部候选]。只算那天以前已经卖掉的。"""
+    L = [q for e in ds if e < d for q in iced(c['days'][e].get('I', []), {}) if q[9][3] and q[9][3] < int(d)]
+    return [sum(1 for e in ds if e < d and c['days'][e]['x'].get('ik') == 0), tally([{11: q[9]} for q in L if q[9][0] >= 5]), tally([{11: q[9]} for q in L])]
 
 
 def slim(q):
     f, r2 = q['f'] or {}, lambda v, n=2: None if v is None else round(v, n)
     a = q['aft']
     return [q['i'], D.universe()[q['i']]['name'], q['k'], q['r'], q['c'], r2(q['g'] * 100), r2(q['cap'], 1), r2(q['to']), r2(f['pos'] * 100, 1) if f else None, r2(f['wid'] * 100, 1) if f else None, int(bool(f.get('s5'))),
-            [r2(None if a[0] is None else a[0] * 100), None if a[1] is None else int(a[1]), r2(None if a[2] is None else a[2] * 100), a[3], a[4], a[5]], r2(f.get('cap'), 1), f.get('price'), q.get('m')]
+            after(a), r2(f.get('cap'), 1), f.get('price'), q.get('m')]
 
 
 def _build():
@@ -238,7 +277,7 @@ def _build():
             finally:
                 D._mem.pop((i, False), None)
         R = scan(ids, get, days[-KEEP], days, lambda x: _st.update(p=.2 + x * .8))
-        v = dict(last=days[-1], days={str(d): dict(x=z['x'], L=[slim(q) for q in z['L']]) for d, z in R.items()})
+        v = dict(last=days[-1], days={str(d): dict(x=z['x'], L=[slim(q) for q in z['L']], I=[ice(q) for q in z['I']]) for d, z in R.items()})
         _mem[0] = D.cput(KEY, v) or v
         _st['err'] = ''
     except Exception as e:
@@ -281,7 +320,7 @@ def get(date=None):
     x['brk'] = [[i, nm(i), b, g] for i, b, g in x['brk']]
     T, cyc, cap = lines(int(d))
     past = [q for e in ds if e < d for q in c['days'][e]['L']]                 # 只统计看的这天以前的，不提前泄露
-    return dict(dates=ds, date=d, x=x, rows=[q + [D.industry(q[0]), T.get(q[0])] for q in v['L']], curve=curve(c, d), cyc=cyc, pos=cap, th=T and {i: T[i][0] for _, L in x['lad'] for i, _ in L if i in T}, grade=GRADE, open=OPEN, year={k: tally([q for q in past if k in q[2] and q[11][3] and q[11][3] < int(d)]) for k in KEYS}, rec=REC, building=_st['run'], p=_st['p'], err=_st['err'])
+    return dict(dates=ds, date=d, cold=iced(v.get('I', []), T), ice=cold(c, ds, d), x=x, rows=[q + [D.industry(q[0]), T.get(q[0])] for q in v['L']], curve=curve(c, d), cyc=cyc, pos=cap, th=T and {i: T[i][0] for _, L in x['lad'] for i, _ in L if i in T}, grade=GRADE, open=OPEN, year={k: tally([q for q in past if k in q[2] and q[11][3] and q[11][3] < int(d)]) for k in KEYS}, rec=REC, building=_st['run'], p=_st['p'], err=_st['err'])
 
 
 def curve(c, d, n=60):
