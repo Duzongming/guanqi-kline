@@ -3,7 +3,7 @@ import os, re, sys, json, time, base64, random, threading, traceback, mimetypes,
 import concurrent.futures as cf
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
-from . import auc, lhb, seat, follow, wave, game, gene, hope, live, pan, seal, wind, tide, node, gate, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
+from . import web, auc, lhb, seat, follow, wave, game, gene, hope, live, pan, seal, wind, tide, node, gate, data as D, net, tdx, db, rounds, stats, quiz, signals, guess, pk, hpk, pick, upd, fetch
 from .engine import Reject
 
 PORT = int(os.environ.get('GQ_PORT') or 8720)
@@ -36,7 +36,7 @@ def acc_of(mode, i=None):
 
 @api('boot')
 def boot(a):
-    return dict(app=upd.ON, desk=bool(os.environ.get('GQ_DESK')), accounts=db.q('select * from accounts order by id'), settings=db.kv('settings', {}), rules=pick.RULES, live=actives(a)['list'],
+    return dict(app=upd.ON, desk=bool(os.environ.get('GQ_DESK')), web=web.ON, accounts=db.q('select * from accounts order by id'), settings=db.kv('settings', {}), rules=pick.RULES, live=actives(a)['list'],
                 idx=dict(D.INDEXES), tdx=os.path.isdir(os.path.join(D.TDX, 'vipdoc')), A={k: v[:2] for k, v in rounds.A_ENTRY.items()}, B={k: [v[0], v[2]] for k, v in rounds.B_ENTRY.items()},
                 formulas=[dict(json.loads(r['data']), id=r['id']) for r in db.q("select * from items where kind='formula' order by id")])
 
@@ -47,11 +47,19 @@ def gate_(a):
     if t == 'qr':
         return dict(qr=gate.qr())
     if t == 'login':
-        return gate.login(a.get('code'))
+        r = gate.login(a.get('code'))
+        if web.ON and r.get('user'):                     # 网页版：换到这个登录名自己的记录
+            web.NOW.get().login(r['user'], dict(name=r['user'], at=int(time.time())))
+            r = gate.state()
+        return r
     if t == 'used':
         return gate.used()
     if t == 'logout':
-        return gate.logout()
+        r = gate.logout()
+        if web.ON:                                       # 网页版：这个浏览器换回临时身份，登录名下的记录留着
+            web.NOW.get().logout()
+            r = gate.state()
+        return r
     if t in ('check', 'force'):
         gate.refresh(every=5 if t == 'force' else 600)
     return dict(gate.state(), got=time.time() - gate._ck[0] < 600)
@@ -991,9 +999,18 @@ class H(BaseHTTPRequestHandler):
     def _ok(self):
         h = (self.headers.get('Host') or '').rsplit(':', 1)[0]
         o = self.headers.get('Origin')
+        if web.ON:
+            return web.host_ok(h, urlsplit(o).hostname or '' if o else None)
         return h in ('127.0.0.1', 'localhost') and (not o or urlsplit(o).hostname in ('127.0.0.1', 'localhost'))
 
-    def _send(self, code, body, ct='application/json; charset=utf-8', cache=False):
+    def _ip(self):
+        """网页版在 nginx 后面：真实 IP 在 X-Real-IP 里，只有从本机转过来的才信。"""
+        ip = self.client_address[0]
+        if ip in ('127.0.0.1', '::1'):
+            ip = (self.headers.get('X-Real-IP') or (self.headers.get('X-Forwarded-For') or '').split(',')[-1]).strip() or ip
+        return ip
+
+    def _send(self, code, body, ct='application/json; charset=utf-8', cache=False, head=None):
         gz = len(body) > 1500 and 'gzip' in (self.headers.get('Accept-Encoding') or '') and not ct.startswith('image')
         if gz:
             import gzip
@@ -1003,6 +1020,8 @@ class H(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-cache')
         self.send_header('X-Content-Type-Options', 'nosniff')
+        for k, v in (head or {}).items():
+            self.send_header(k, v)
         if gz:
             self.send_header('Content-Encoding', 'gzip')
         self.end_headers()
@@ -1027,16 +1046,39 @@ class H(BaseHTTPRequestHandler):
             self._send(200, x.read(), ct)
 
     def do_POST(self):
-        n = int(self.headers.get('Content-Length') or 0)
-        if n > 60_000_000 or not self._ok():
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            n = -1
+        if n < 0 or n > (web.BODY if web.ON else 60_000_000) or not self._ok():
             self.close_connection = True
             if 0 < n < 1_000_000:                        # 不读完就断开，Windows 上对方可能收不到这个 403
                 self.rfile.read(n)
             return self._send(403, b'{}')
         body = self.rfile.read(n)
+        if not web.ON:
+            return self._post(body)
+        if web.slow(self._ip()):
+            return self._send(429, '{"error":"点得太快了，歇一会儿再试"}'.encode())
+        s = web.Session(self.headers.get('Cookie'))
+        s.enter()
         try:
-            fn = API[urlsplit(self.path).path.rsplit('/', 1)[-1]]
-            r = fn(json.loads(body or b'{}'))
+            self._post(body, s)
+        finally:
+            s.leave()
+
+    def _post(self, body, s=None):
+        head = {'Set-Cookie': s.cookie()} if s and s.cookie() else None
+        try:
+            name = urlsplit(self.path).path.rsplit('/', 1)[-1]
+            fn = API[name]
+            a = json.loads(body or b'{}')
+            if not isinstance(a, dict):
+                raise Reject('参数不对')
+            no = web.allowed(name, a) if s else None
+            if no:
+                raise Reject(no)
+            r = fn(a)
         except (Reject, pick.NoPick, D.DataError) as e:
             r = dict(error=str(e))
         except KeyError as e:
@@ -1044,8 +1086,8 @@ class H(BaseHTTPRequestHandler):
             r = dict(error='缺少参数 %s' % e)
         except Exception as e:
             traceback.print_exc()
-            r = dict(error='出错了：%s' % e)
-        self._send(200, json.dumps(r, ensure_ascii=False, separators=(',', ':')).encode())
+            r = dict(error='出错了：%s' % e if not s else '出错了，请刷新再试')   # 网页版不把程序内部的报错给外人看
+        self._send(200, json.dumps(r, ensure_ascii=False, separators=(',', ':')).encode(), head=head)
 
 
 class S(ThreadingHTTPServer):
@@ -1087,8 +1129,11 @@ def job(limit=900):
 def main():
     if '--job' in sys.argv:
         return job()
-    db.con()
-    pick.RULES.update(db.kv('rules', {}))
+    if web.ON:
+        web.start()
+    else:
+        db.con()
+        pick.RULES.update(db.kv('rules', {}))
     try:
         s = S(('127.0.0.1', PORT), H)
     except OSError:
@@ -1100,7 +1145,10 @@ def main():
         threading.Thread(target=D.universe, daemon=True).start()
     auc.start()
     _open()
-    print('短线道场已启动：http://127.0.0.1:%d/  （关闭这个窗口就会停止）' % PORT)
+    if web.ON:
+        print('短线道场网页版已启动：本机 127.0.0.1:%d，对外域名 %s（前面要有 nginx 转发）' % (PORT, ', '.join(sorted(web.HOSTS))))
+    else:
+        print('短线道场已启动：http://127.0.0.1:%d/  （关闭这个窗口就会停止）' % PORT)
     try:
         s.serve_forever()
     except KeyboardInterrupt:

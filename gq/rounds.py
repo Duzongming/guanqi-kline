@@ -1,5 +1,5 @@
 """一局训练：开局、推进、下单、结算。未来的K线只留在这里，推进一根才发一根。"""
-import time, uuid, random, threading, bisect, datetime as dt
+import os, time, uuid, random, threading, bisect, datetime as dt
 from . import data as D, pick as P, db, stats
 from .engine import Book, Reject, r2
 
@@ -9,11 +9,16 @@ DAY = 240            # 股票一天 240 分钟；期货按品种，另算
 LIVE = {}
 
 
+KEEP = 3 if D.SMALL else 300 if os.environ.get('GQ_WEB') else 0   # 内存里最多留几局：手机 3 局，网页版大家合起来 300 局，电脑不限
+
+
 def _keep(r):
-    """手机上最多留 3 局在内存里，别的存档里都有，用到再读。"""
+    """超过 KEEP 就把最早的放掉，存档里都有，用到再读。"""
+    r.owner = db.who()
+    LIVE.pop(r.id, None)
     LIVE[r.id] = r
-    if D.SMALL:
-        for k in [k for k, z in list(LIVE.items()) if z.acc and k != r.id][:-2]:
+    if KEEP:
+        for k in [k for k, z in list(LIVE.items()) if z.acc and k != r.id][:-(KEEP - 1)]:
             LIVE.pop(k, None)
 _lock = threading.RLock()
 
@@ -764,8 +769,9 @@ class Round:
     def load(cls, rid):
         import json
         with _lock:
-            if rid in LIVE:
-                return LIVE[rid]
+            z = LIVE.get(rid)
+            if z is not None and getattr(z, 'owner', None) == db.who():     # 网页版：别人的局不给
+                return z
             r = db.one('select * from active where id=?', rid)
             if not r:
                 raise Reject('这一局已经不在了，请重新开局')
