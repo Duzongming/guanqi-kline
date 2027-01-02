@@ -1058,7 +1058,8 @@ class H(BaseHTTPRequestHandler):
         body = self.rfile.read(n)
         if not web.ON:
             return self._post(body)
-        if web.slow(self._ip()):
+        ip = self._ip()
+        if web.slow(ip) or b'"login"' in body and web.slow(ip + '|login', 600, 10):     # 验证码十分钟最多试 10 次
             return self._send(429, '{"error":"点得太快了，歇一会儿再试"}'.encode())
         s = web.Session(self.headers.get('Cookie'))
         s.enter()

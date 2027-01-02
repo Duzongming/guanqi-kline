@@ -131,6 +131,10 @@ class T(unittest.TestCase):
         ip = '10.9.9.9'
         self.assertFalse(any(web.slow(ip) for _ in range(240)))
         self.assertTrue(web.slow(ip))
+        h = {'Content-Type': 'application/json', 'Origin': 'https://' + HOST, 'X-Real-IP': '10.8.8.8'}
+        b = json.dumps(dict(act='login', code='x')).encode()
+        got = [self.rq('POST', '/api/gate', h, b)[0] for _ in range(11)]
+        self.assertEqual(got[:10], [200] * 10); self.assertEqual(got[10], 429)
 
 
 if __name__ == '__main__':
