@@ -27,7 +27,7 @@ const ask = async () => { const s = await login(st); st = s; if (s.must) update(
 Q.later = () => { if (!box || !$('[data-l]', box)) return false; drop(); from = ''; Q.go('home'); return true; };
 const login = s => new Promise(done => {
   put('<h2>登录后继续使用</h2><ol><li>微信关注公众号 <b>' + esc(s.account) + '</b> <button class="btn s" type="button" data-c="' + esc(s.account) + '">复制</button></li><li>给公众号发送 <b>登录</b></li><li>把收到的验证码填在下面</li></ol><div class="gq"></div>'
-    + '<form><label for="gcode">验证码</label><input id="gcode" autocomplete="one-time-code" autocapitalize="off" maxlength="12"><p class="wn" role="alert"></p><button class="btn p">登录</button></form><button class="btn" type="button" data-l>以后再说</button><p class="sub">只需要登录一次，以后断网也能用。训练记录只存在本机，不会上传。</p>');
+    + '<form><label for="gcode">验证码</label><input id="gcode" autocomplete="one-time-code" autocapitalize="off" maxlength="12"><p class="wn" role="alert"></p><button class="btn p">登录</button></form><button class="btn" type="button" data-l>以后再说</button><p class="sub">' + (s.web ? '登录以后，训练记录跟着公众号账号走，换手机、换电脑登录还能看到。' : '只需要登录一次，以后断网也能用。训练记录只存在本机，不会上传。') + '</p>');
   const b = box, er = $('.wn', b), go = $('form button', b);
   api('gate', { act: 'qr' }, 1).then(r => { if (r.qr && b.isConnected && $('.gq', b)) $('.gq', b).innerHTML = '<img src="' + esc(r.qr) + '" width="150" height="150" alt="公众号「' + esc(s.account) + '」二维码"><small>微信扫一扫关注</small>'; }).catch(() => { });
   b.onclick = e => { const c = e.target.closest('[data-c]'); if (c) copy(c.dataset.c); else if (e.target.closest('[data-l]')) Q.later(); };
@@ -44,10 +44,10 @@ document.addEventListener('visibilitychange', () => { if (st && !document.hidden
 // 设置页的一栏
 Q.gateCard = async el => {
   const s = await api('gate', {}, 1).catch(() => null); if (!s || !el.isConnected) return;
-  const draw = s => { el.innerHTML = '<div class="card"><h3>版本</h3><div class="row"><span>现在是 <b>' + esc(s.ver) + '</b></span><span class="sp"></span><button class="btn s" data-a="abo">关于和联系方式</button><button class="btn s" data-a="gck">检查更新</button></div></div>'
-    + '<div class="card"><h3>账号</h3><div class="row"><span>' + (s.user === null ? '没有登录' : '已用公众号登录' + (s.user ? '：<b>' + esc(s.user) + '</b>' : '')) + '</span><span class="sp"></span>' + (s.user === null ? '<button class="btn s p" data-a="gin">登录</button>' : '<button class="btn s" data-a="gout">退出登录</button>') + '</div><p class="sub">训练记录、笔记和设置都存在本机，退出登录不会删。</p></div>'; }; draw(s);
+  const draw = s => { el.innerHTML = '<div class="card"><h3>版本</h3><div class="row"><span>现在是 <b>' + esc(s.ver) + '</b></span><span class="sp"></span><button class="btn s" data-a="abo">关于和联系方式</button>' + (s.web ? '' : '<button class="btn s" data-a="gck">检查更新</button>') + '</div></div>'
+    + '<div class="card"><h3>账号</h3><div class="row"><span>' + (s.user === null ? '没有登录' : '已用公众号登录' + (s.user ? '：<b>' + esc(s.user) + '</b>' : '')) + '</span><span class="sp"></span>' + (s.user === null ? '<button class="btn s p" data-a="gin">登录</button>' : '<button class="btn s" data-a="gout">退出登录</button>') + '</div><p class="sub">' + (s.web ? '训练记录、笔记和设置存在网站上，跟着登录名走，退出登录不会删。' : '训练记录、笔记和设置都存在本机，退出登录不会删。') + '</p></div>'; }; draw(s);
   return async e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (b.dataset.a === 'abo') Q.about(); else if (b.dataset.a === 'gck') { b.disabled = true; const r = await api('gate', { act: 'force' }, 1).catch(() => null); if (!el.isConnected) return; if (r) draw(r); else b.disabled = false; if (r && r.must) update(r); else toast(!r || !r.got ? '没有连上，过一会儿再试' : '已经是最新版'); }
     else if (b.dataset.a === 'gin') { await ask(); if (el.isConnected) draw(st); }
-    else if (b.dataset.a === 'gout' && await Q.ask('退出登录', '再用要重新获取验证码。本机的训练记录不会删。', '退出')) { await api('gate', { act: 'logout' }); location.reload(); } };
+    else if (b.dataset.a === 'gout' && await Q.ask('退出登录', s.web ? '再用要重新获取验证码。训练记录留在你的登录名下，不会删。' : '再用要重新获取验证码。本机的训练记录不会删。', '退出')) { await api('gate', { act: 'logout' }); location.reload(); } };
 };
 })(window);

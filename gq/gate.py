@@ -10,6 +10,7 @@ PAGE = 'https://github.com/Duzongming/guanqi-kline/releases/latest'
 SRC = ['https://raw.githubusercontent.com/Duzongming/guanqi-kline/main/release.json'] + [
     'https://%s.jsdelivr.net/gh/Duzongming/guanqi-kline@main/release.json' % h for h in ('cdn', 'fastly', 'gcore')]
 OFF = bool(os.environ.get('GQ_NOGATE'))                  # 开发和自动测试用：不登录、不查版本
+WEB = bool(os.environ.get('GQ_WEB'))                     # 网页版：服务器上跑的就是最新的，不查版本
 PLAT = 'android' if os.environ.get('GQ_APP') else 'src' if not os.environ.get('GQ_DESK') else {'win32': 'windows', 'darwin': 'mac'}.get(sys.platform, 'src')
 _ck, _qr, _lock = [0.0], [0.0, ''], threading.Lock()
 
@@ -67,7 +68,7 @@ def saved():
 def refresh(wait=8, every=600):
     """几个地方同时问，取编号最大的一份：镜像会晚更新，旧的盖不掉新的。都问不到就用上次的。"""
     with _lock:
-        if OFF or time.time() - _ck[0] < every:
+        if OFF or WEB or time.time() - _ck[0] < every:
             return
         got = []
 
@@ -94,7 +95,7 @@ def refresh(wait=8, every=600):
 def state():
     p, u, v = saved(), db.kv('gate_user'), ver(VERSION)
     up = dict(ver=p['latest'], url=p['url'].get(PLAT) or PAGE, message=p['message'], code=p['code'])
-    return dict(ver=VERSION, plat=PLAT, must=not OFF and v < ver(p['latest']), up=up,
+    return dict(ver=VERSION, plat=PLAT, web=WEB, must=not OFF and not WEB and v < ver(p['latest']), up=up,
                 login=not OFF and p['login'] and not u, used=bool(db.kv('gate_used')), user=(u or {}).get('name', '') if u else None, account=p['account'])
 
 
